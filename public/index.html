@@ -67,7 +67,7 @@
         <a id="zipCurrent" class="zip-link" href="#">Stáhnout aktuální web (ZIP)</a>
       </div>
       <div class="backup-head" style="margin-top:6px">Změny</div>
-      <p class="panel-note">Každá změna je uložená jako verze. Tlačítkem „Vrátit web sem“ se celý web vrátí do stavu z toho okamžiku (historii to nemění).</p>
+      <p class="panel-note">Každá změna je uložená jako verze. Tlačítkem „Vrátit web sem“ se obnoví spravované soubory webu z daného okamžiku (historii to nemění).</p>
       <div id="historyList" class="history-list"></div>
     </aside>
   </div>
@@ -99,12 +99,6 @@
       <label class="field">Model
         <select id="prefModel">
           <option value="">Automaticky (doporučeno – podle limitů a zátěže)</option>
-          <option value="gemini-3.6-flash">Gemini 3.6 Flash – kvalitnější (free limit 20/den)</option>
-          <option value="gemini-3.5-flash-lite">Gemini 3.5 Flash-Lite – rychlý</option>
-          <option value="gemini-3.1-flash-lite-preview">Gemini 3.1 Flash-Lite – rychlý</option>
-          <option value="@cf/openai/gpt-oss-20b">Cloudflare Workers AI – gpt-oss-20b</option>
-          <option value="@cf/meta/llama-3.3-70b-instruct-fp8-fast">Cloudflare Workers AI – Llama 3.3 70B</option>
-          <option value="@cf/google/gemma-4-26b-a4b-it">Cloudflare Workers AI – Gemma 4</option>
         </select>
       </label>
       <fieldset class="fieldset">
@@ -120,7 +114,7 @@
             </select>
           </label>
           <label class="field">Název modelu
-            <input id="prefOwnModel" type="text" placeholder="např. gemini-2.5-flash nebo gpt-4o-mini" autocomplete="off">
+            <input id="prefOwnModel" type="text" placeholder="Název od poskytovatele" autocomplete="off">
           </label>
           <label class="field">API klíč
             <input id="prefApiKey" type="password" placeholder="Vlož svůj API klíč" autocomplete="off">
@@ -147,6 +141,6 @@
     </div>
   </div>
 
-  <script src="/app.js?v=7" defer></script>
+  <script src="/app.js?v=8" defer></script>
 </body>
 </html>

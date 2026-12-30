@@ -1,11 +1,14 @@
 // Konfigurace adminu: weby a uživatelé (e-mail → seznam webů, které smí spravovat).
-// GitHub token je v secretu GH_TOKEN (fine-grained, jen na tato repa, Contents: Read and write).
+// GitHub token je v secretu GH_TOKEN (fine-grained, jen na tato repa, Contents: Read and write, Actions: Read).
 //
 // Pro každý web:
 //   name       – název v adminu
 //   url        – živá adresa webu (odkaz v hlavičce + kontrola po nasazení)
 //   repo       – GitHub repo s obsahem webu (owner/nazev)
 //   branch     – větev s nasazeným obsahem (obvykle main)
+//   webDirs    – spravované složky pro obnovu a hromadnou úpravu ("" jen kořen)
+//   webFiles   – jednotlivé soubory mimo HTML spravované v kořeni
+//   workflow   – volitelný název souboru nasazovacího workflow
 //   uploadDir  – kam ukládat nahrané soubory (vzhledem ke kořeni repa)
 //   checkTexts – texty, které musí být po nasazení na živém webu (kontrola)
 //   rules      – instrukce pro AI (struktura webu, co neupravovat…)
@@ -16,6 +19,8 @@ export const SITES = {
     url: "https://example.cz",
     repo: "tvuj-ucet/demo-web",
     branch: "main",
+    webDirs: ["", "assets", "css", "js", "images", "blog"],
+    webFiles: ["style.css", "styles.css", "app.js", "script.js", "favicon.ico"],
     uploadDir: "assets",
     checkTexts: ["Můj web"],
     rules:

@@ -11,6 +11,7 @@
   "ai": { "binding": "AI" },
   // Vytvoř KV namespace: npx wrangler kv namespace create ADMIN_KV → id níže.
   "kv_namespaces": [{ "binding": "ADMIN_KV", "id": "<kv-namespace-id>" }],
+  "d1_databases": [{ "binding": "ADMIN_DB", "database_name": "vibe-admin", "database_id": "<d1-database-id>" }],
 
   "assets": {
     "directory": "./public",
@@ -26,7 +27,7 @@
 
   "vars": {
     "GEMINI_MODEL": "gemini-3.5-flash-lite",
-    "GEMINI_FALLBACK": "gemini-3.1-flash-lite-preview,gemini-3.6-flash",
+    "GEMINI_FALLBACK": "gemini-3.6-flash",
     "WORKERS_AI_MODEL": "@cf/openai/gpt-oss-20b",
     "WORKERS_AI_FALLBACK": "@cf/google/gemma-4-26b-a4b-it,@cf/meta/llama-3.3-70b-instruct-fp8-fast"
   }
