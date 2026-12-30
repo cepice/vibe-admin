@@ -35,10 +35,24 @@ function setup(t, files = { [page]: "Praha" }) {
     DEV_MODE: "1", GH_TOKEN: "mock", WORKERS_AI_MODEL: models[0], WORKERS_AI_FALLBACK: models.slice(1).join(","),
     GEMINI_MODEL: "gemini-3.5-flash-lite", GEMINI_FALLBACK: "gemini-3.6-flash",
     ADMIN_DB: { prepare: (sql) => ({ bind: (...args) => ({
+      sql, args,
       all: async () => ({results:db.prepare(sql).all(...args)}),
       first: async () => db.prepare(sql).get(...args) ?? null,
       run: async () => ({ meta: { changes: db.prepare(sql).run(...args).changes } }),
-    }) }) },
+    }) }),
+      batch: async statements => {
+        db.exec("BEGIN");
+        try {
+          const outcome = statements.map(({sql,args})=>{
+            const stmt = db.prepare(sql);
+            const results = stmt.all(...args);
+            return { results, meta:{changes:db.prepare("SELECT changes() n").get().n} };
+          });
+          db.exec("COMMIT");
+          return outcome;
+        } catch(e) { db.exec("ROLLBACK"); throw e; }
+      },
+    },
     ADMIN_KV: {
       get: async key => kv.get(key) ?? null,
       put: async (key, value) => kv.set(key, JSON.parse(value)),
@@ -67,6 +81,15 @@ function setup(t, files = { [page]: "Praha" }) {
     }
     if (url.origin === new URL(site.url).origin) {
       return new Response(state.live[url.pathname] ?? "", { status: Object.hasOwn(state.live, url.pathname) ? 200 : 404 });
+    }
+    if (path === "tags") {
+      const n = Number(url.searchParams.get("per_page")), offset = (Number(url.searchParams.get("page") || 1)-1)*n;
+      const tags = state.tags || [];
+      return Response.json(tags.slice(offset,offset+n),{ headers: tags.length>offset+n ? {link:'<https://api.github.com/next>; rel="next"'} : {} });
+    }
+    if (path === "git/refs") {
+      if (state.collision) { state.collision=false; return json({},422); }
+      return json({ref:body.ref,object:{sha:body.sha}},201);
     }
     if (path.startsWith("git/ref/")) return json({ object: { sha: state.head } });
     if (path.startsWith("git/commits/")) {
@@ -795,4 +818,152 @@ test("2.5 špatná velikost uploadu a neznámý formát skončí bez přístupu 
   const args={filename:"velky.png",data:"A".repeat(7*1024*1024)};
   assert.equal((await s.api("upload",args)).status,413);
   assert.equal(s.requests.length,0);
+});
+
+test("3.1 přes 100 záloh bez dotazů na commity, stránkování a kolize",async t=>{
+  const s=setup(t);
+  s.tags=Array.from({length:135},(_,i)=>({name:"zaloha-2026-03-20-1325-test-"+i,commit:{sha:base}}));
+  s.collision=true;
+  const r=await s.api("tag",{label:"test"});
+  assert.ok(s.requests.length<=6, "Příliš mnoho dotazů: "+s.requests.length);
+  assert.ok(r.ok);
+  const names=s.requests.filter(r=>r.path==="git/refs").map(r=>r.body.ref);
+  assert.equal(new Set(names).size,2);
+  const first=await s.api("tags?site=demo");
+  assert.equal(first.tags[0].date,"2026-03-20T13:25:00.000Z");
+  assert.equal(first.next,2);
+  const second=await s.api("tags?site=demo&page=2");
+  assert.equal(second.tags[0].name,s.tags[first.tags.length].name);
+  assert.equal(s.requests.filter(r=>r.path.startsWith("commits/")).length,0);
+});
+
+test("3.2 společný limit pro modely, opakování a přesměrování",async()=>{
+  const { requestBudget }=await import("../src/budget.js");
+  let calls=0;
+  const budget=requestBudget(async ()=>{calls++;return Response.redirect("https://example.invalid/next",302)});
+  const fetchPage=()=>budget.fetch("https://example.invalid/",{redirect:"follow"});
+  await assert.rejects(fetchPage);
+  assert.ok(calls>1 && calls<=6);
+  for(let i=0;i<60;i++) {
+    try { await budget.fetch("https://example.invalid/"); } catch(e) {
+      assert.match(e.message,/menší části/); break;
+    }
+  }
+  assert.ok(calls>=40 && calls<50);
+});
+
+test("3.2 24 stránek se čte jen jednou a jeden strom vloží všechny texty",async t=>{
+  const files=Object.fromEntries(Array.from({length:24},(_,i)=>[i+".html","Praha"]));
+  const s=setup(t,files);
+  const p=await s.propose(read({path:"0.html"}),read({path:"0.html"}),call("replace_many",{oldText:"Praha",newText:"Most"}));
+  assert.equal(s.requests.filter(r=>r.path.startsWith("contents/")).length,24);
+  assert.ok((await s.confirm(p)).committed);
+  assert.equal(s.tree.length,24);
+  assert.ok(s.tree.every(e=>e.content==="Most"));
+  assert.equal(s.requests.filter(r=>r.path==="git/blobs").length,0);
+});
+
+test("3.3 výpočet diffu jen v prohlížeči a zmenšení fotky před odesláním",()=>{
+  assert.doesNotMatch(readFileSync("src/index.js","utf8"),/diffLines/);
+  assert.match(readFileSync("public/app.js","utf8"),/resizePhoto/);
+});
+
+test("3.4 návrh, limit i záznam fungují bez jediného zápisu KV",async t=>{
+  const s=setup(t);
+  delete s.env.ADMIN_KV;
+  const p=await s.propose(replace());
+  assert.ok(p?.id);
+  assert.equal((await s.api("usage?site=demo")).usage.length,1);
+  assert.ok((await s.confirm(p)).committed);
+  assert.equal(s.db.prepare("SELECT count(*) n FROM proposal_parts").get().n,0);
+});
+
+test("3.4 velká příloha po částech, verze i obsah se při selhání transakce zachovají",async t=>{
+  const s=setup(t);
+  const data=Buffer.concat([readFileSync("public/icon-192.png"),Buffer.alloc(2300000)]).toString("base64");
+  const {proposal:p}=await s.api("upload",{filename:"foto.png",data});
+  const rows=s.db.prepare("SELECT length(CAST(value AS BLOB)) n FROM proposal_parts").all();
+  assert.ok(rows.length>1 && rows.every(r=>r.n<2000000));
+  s.db.exec("CREATE TRIGGER broken BEFORE INSERT ON proposal_parts BEGIN SELECT RAISE(ABORT,'test'); END");
+  assert.ok((await s.chat(tools(replace(),save),text("OK"))).error);
+  assert.equal((await s.api("proposal?site=demo")).proposal.id,p.id);
+  assert.ok((await s.confirm(p)).committed);
+  assert.equal(s.written.toString("base64"),data);
+});
+
+test("3.4 osm zpráv v klouzavé minutě i při souběhu, žádné ztracené záznamy",async t=>{
+  const s=setup(t);
+  const start=Math.floor(Date.now()/60000)*60000+59000;
+  let now=start;
+  t.mock.method(Date,"now",()=>now);
+  const responses=await Promise.all(Array.from({length:10},()=>s.chat()));
+  assert.equal(responses.filter(r=>r.status===429).length,2);
+  now+=2000;
+  assert.equal((await s.chat()).status,429);
+  assert.equal((await s.api("usage?site=demo")).usage.length,8);
+  now+=60001;
+  assert.equal((await s.chat()).status,200);
+});
+
+test("3.4 expirace a úklid bez cronu včetně starých návrhů",async t=>{
+  const s=setup(t);
+  const p=await s.propose(replace());
+  const later=Date.now()+8*86400000;
+  t.mock.method(Date,"now",()=>later);
+  assert.equal((await s.api("proposal?site=demo")).proposal,null);
+  await s.chat(text("Dotaz"));
+  assert.equal(s.db.prepare("SELECT count(*) n FROM proposal_parts WHERE id=?").get(p.id).n,0);
+  assert.equal(s.db.prepare("SELECT count(*) n FROM ai_usage").get().n,1);
+});
+
+test("3.5 hledání vrací jen úryvky povolených souborů z rozpracované verze",async t=>{
+  const s=setup(t,{[page]:"Praha\n"+"z".repeat(9000),"private/a.html":"Brno"});
+  await s.chat(tools(replace()),tools(call("search_text",{text:"Brno"})),text("Dotaz"));
+  const body=s.ai.at(-1).messages.at(-1).content;
+  const result=JSON.parse(body);
+  assert.equal(result.matches.length,1);
+  assert.equal(result.matches[0].path,page);
+  assert.equal(result.matches[0].line,1);
+  assert.match(result.matches[0].snippet,/Brno/);
+  assert.ok(body.length<500);
+  assert.ok(!s.requests.some(r=>r.path.includes("private")));
+});
+
+test("3.5 historie a staré výsledky nástrojů se neopakují v plném rozsahu",async t=>{
+  const s=setup(t,{[page]:"z".repeat(40000)});
+  await s.chat(tools(read()),tools(read()),tools(read()),text("Dotaz"));
+  assert.ok(JSON.stringify(s.ai.at(-1).messages).length<25000);
+});
+
+test("3.5 odhad účtu a webu zahrnuje vstup i výstup a reset o půlnoci UTC",async t=>{
+  const s=setup(t);
+  s.env.WORKERS_AI_MODEL=models[2];
+  await s.chat({...native,usage:{prompt_tokens:1000,completion_tokens:10}}, {response:"OK",usage:{prompt_tokens:500,completion_tokens:80}});
+  const r=await s.api("usage?site=demo");
+  assert.equal(r.usage[0].inputTokens,1500);
+  assert.equal(r.usage[0].outputTokens,90);
+  assert.equal(r.budget.accountRemaining,Math.floor(10000-(1500*26668+90*204805)/1e6));
+  assert.equal(r.budget.siteRemaining,r.budget.accountRemaining);
+  const nextDay=Date.now()+86400000;
+  t.mock.method(Date,"now",()=>nextDay);
+  assert.equal((await s.api("usage?site=demo")).budget.accountRemaining,10000);
+});
+
+test("3.6 i první chyba zavede pauzu, kontrola ji neobchází",async t=>{
+  const s=setup(t);
+  await s.chat(new Error("selhání"),text("OK"));
+  await s.api("models/refresh",{});
+  await s.chat(text("OK"));
+  assert.equal(s.ai.filter(r=>r.model===models[0]).length,1);
+  assert.equal(s.ai.at(-1).model,models[1]);
+});
+
+test("3.6 dva weby sdílí jeden běh ručních sond",async t=>{
+  const s=setup(t);
+  const id=Object.keys(USERS)[0];
+  SITES.other={...SITES.demo};
+  USERS[id].push("other");
+  t.after(()=>{delete SITES.other;USERS[id].pop()});
+  await Promise.all(["demo","other"].map(site=>s.api("models/refresh",{site})));
+  assert.equal(s.ai.length,3);
 });
