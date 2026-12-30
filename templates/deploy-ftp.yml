@@ -1,0 +1,33 @@
+# Šablona pro repo webu: zkopíruj jako .github/workflows/deploy-ftp.yml
+# V nastavení repa (Settings → Secrets and variables → Actions) přidej:
+#   FTP_HOST, FTP_USER, FTP_PASSWORD, FTP_DIR (např. /www/ nebo /public_html/)
+# Přenáší jen změněné soubory. security: strict ověřuje certifikát FTP serveru
+# (kdyby certifikát neprošel, dej security: loose).
+name: Deploy na FTP
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Nahrat na FTP
+        uses: SamKirkland/FTP-Deploy-Action@v4.3.6
+        with:
+          server: ${{ secrets.FTP_HOST }}
+          username: ${{ secrets.FTP_USER }}
+          password: ${{ secrets.FTP_PASSWORD }}
+          server-dir: ${{ secrets.FTP_DIR }}
+          protocol: ftps
+          security: strict
+          exclude: |
+            **/domains/**
+            **/subdom/**
+            **/.git*
+            **/.github/**
+            **/README.md
+            **/AGENTS.md

@@ -1,0 +1,20 @@
+# Šablona pro repo webu hostovaného na Cloudflare (static assets): .github/workflows/deploy-cf.yml
+# CLI secret CLOUDFLARE_API_TOKEN = API token s právem Workers Scripts: Edit.
+name: Deploy na Cloudflare
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Nahrat na Cloudflare
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: <cloudflare-account-id>
+          wranglerVersion: "4"

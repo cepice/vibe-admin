@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="cs">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Správa webu</title>
+  <meta name="theme-color" content="#2563eb">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icon-192.png">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <link rel="stylesheet" href="/styles.css?v=7">
+</head>
+<body>
+  <header class="top">
+    <div class="brand">
+      <span class="dot" aria-hidden="true"></span>
+      <div>
+        <strong id="siteName">Správa webu</strong>
+        <a id="siteLink" href="#" target="_blank" rel="noopener" hidden></a>
+      </div>
+      <select id="siteSelect" class="site-select" aria-label="Vybrat web" hidden></select>
+    </div>
+    <div class="top-actions">
+      <button id="previewBtn" type="button" class="ghost">Náhled</button>
+      <button id="newChatBtn" type="button" class="ghost">Nový chat</button>
+      <button id="historyBtn" type="button" class="ghost">Historie</button>
+      <button id="settingsBtn" type="button" class="ghost">Nastavení</button>
+      <span id="user" class="user"></span>
+    </div>
+  </header>
+
+  <main id="chat" class="chat" aria-live="polite">
+    <div class="msg assistant">
+      <p>Dobrý den! Napište, co mám na webu změnit – třeba „na stránce Kontakt změň telefon na 777 123 456“ nebo „přepiš text v sekci O nás“.</p>
+    </div>
+  </main>
+
+  <div id="pickBar" class="pick-bar" hidden>
+    <span id="pickText"></span>
+    <button id="pickClear" type="button" class="ghost icon" aria-label="Zrušit výběr">✕</button>
+  </div>
+
+  <form id="form" class="composer">
+    <textarea id="input" rows="1" placeholder="Co mám na webu změnit?" autocomplete="off"></textarea>
+    <label class="attach" title="Nahrát soubor (obrázek, PDF)">
+      <input id="fileInput" type="file" accept=".jpg,.jpeg,.png,.webp,.avif,.gif,.svg,.ico,.pdf" multiple hidden>
+      <span aria-hidden="true">📎</span>
+      <span class="sr-only">Nahrát soubor</span>
+    </label>
+    <button id="send" type="submit" aria-label="Odeslat">Odeslat</button>
+  </form>
+
+  <!-- Historie změn -->
+  <div id="historyOverlay" class="overlay" hidden>
+    <aside class="panel" role="dialog" aria-modal="true" aria-labelledby="histTitle">
+      <div class="panel-head">
+        <h2 id="histTitle">Historie změn</h2>
+        <button id="historyClose" class="ghost icon" type="button" aria-label="Zavřít">✕</button>
+      </div>
+      <div class="backup-box">
+        <div class="backup-head">Zálohy (štítek verze)</div>
+        <div class="backup-row">
+          <input id="backupLabel" type="text" placeholder="Název zálohy (nepovinné)" maxlength="40" autocomplete="off">
+          <button id="backupBtn" type="button">Vytvořit zálohu</button>
+        </div>
+        <div id="backupList" class="history-list"></div>
+        <a id="zipCurrent" class="zip-link" href="#">Stáhnout aktuální web (ZIP)</a>
+      </div>
+      <div class="backup-head" style="margin-top:6px">Změny</div>
+      <p class="panel-note">Každá změna je uložená jako verze. Tlačítkem „Vrátit web sem“ se celý web vrátí do stavu z toho okamžiku (historii to nemění).</p>
+      <div id="historyList" class="history-list"></div>
+    </aside>
+  </div>
+
+  <!-- Náhled webu -->
+  <div id="previewOverlay" class="overlay" hidden>
+    <aside class="panel panel-preview" role="dialog" aria-modal="true" aria-labelledby="prevTitle">
+      <div class="panel-head">
+        <h2 id="prevTitle">Náhled webu</h2>
+        <button id="previewClose" class="ghost icon" type="button" aria-label="Zavřít">✕</button>
+      </div>
+      <div class="preview-bar">
+        <select id="previewPage" aria-label="Stránka"></select>
+        <button id="previewReload" type="button" class="ghost">Obnovit</button>
+        <a id="previewLive" href="#" target="_blank" rel="noopener">Živý web ↗</a>
+      </div>
+      <p class="panel-note">Klikni na prvek, který chceš upravit – vloží se ti do chatu jako upřesnění.</p>
+      <iframe id="previewFrame" class="preview-frame" title="Náhled webu"></iframe>
+    </aside>
+  </div>
+
+  <!-- Nastavení AI -->
+  <div id="settingsOverlay" class="overlay" hidden>
+    <div class="panel panel-narrow" role="dialog" aria-modal="true" aria-labelledby="setTitle">
+      <div class="panel-head">
+        <h2 id="setTitle">Nastavení AI</h2>
+        <button id="settingsClose" class="ghost icon" type="button" aria-label="Zavřít">✕</button>
+      </div>
+      <label class="field">Model
+        <select id="prefModel">
+          <option value="">Automaticky (doporučeno – podle limitů a zátěže)</option>
+          <option value="gemini-3.6-flash">Gemini 3.6 Flash – kvalitnější (free limit 20/den)</option>
+          <option value="gemini-3.5-flash-lite">Gemini 3.5 Flash-Lite – rychlý</option>
+          <option value="gemini-3.1-flash-lite-preview">Gemini 3.1 Flash-Lite – rychlý</option>
+          <option value="@cf/openai/gpt-oss-20b">Cloudflare Workers AI – gpt-oss-20b</option>
+          <option value="@cf/meta/llama-3.3-70b-instruct-fp8-fast">Cloudflare Workers AI – Llama 3.3 70B</option>
+          <option value="@cf/google/gemma-4-26b-a4b-it">Cloudflare Workers AI – Gemma 4</option>
+        </select>
+      </label>
+      <fieldset class="fieldset">
+        <legend>Vlastní API klíč (nepovinné)</legend>
+        <label class="check"><input type="checkbox" id="useOwnKey"> Použít vlastní klíč a model</label>
+        <div id="ownKeyFields" hidden>
+          <label class="field">Poskytovatel
+            <select id="prefProvider">
+              <option value="gemini">Google Gemini</option>
+              <option value="openai">OpenAI</option>
+              <option value="groq">Groq</option>
+              <option value="openrouter">OpenRouter</option>
+            </select>
+          </label>
+          <label class="field">Název modelu
+            <input id="prefOwnModel" type="text" placeholder="např. gemini-2.5-flash nebo gpt-4o-mini" autocomplete="off">
+          </label>
+          <label class="field">API klíč
+            <input id="prefApiKey" type="password" placeholder="Vlož svůj API klíč" autocomplete="off">
+          </label>
+        </div>
+        <p class="panel-note">Klíč se ukládá jen ve tvém prohlížeči a posílá se pouze našemu adminu. Když vlastní model selže nebo není vyplněný, použije se výchozí.</p>
+      </fieldset>
+      <div class="panel-actions">
+        <button id="settingsCancel" type="button" class="ghost">Zrušit</button>
+        <button id="settingsSave" type="button">Uložit</button>
+      </div>
+      <div class="models-box">
+        <div class="box-head">
+          <span>Dostupné AI modely</span>
+          <button id="modelsRefresh" type="button" class="ghost small">Zkontrolovat teď</button>
+        </div>
+        <div id="modelsStatus" class="panel-note">Načítám…</div>
+        <div id="modelsList" class="models-list"></div>
+      </div>
+      <div class="usage-box">
+        <div class="backup-head">Poslední použití AI</div>
+        <div id="usageList" class="usage-list"><p class="panel-note">Načítám…</p></div>
+      </div>
+    </div>
+  </div>
+
+  <script src="/app.js?v=7" defer></script>
+</body>
+</html>

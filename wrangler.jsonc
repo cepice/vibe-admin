@@ -1,0 +1,33 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "vibe-admin",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-01",
+
+  // Doplň ID svého Cloudflare účtu (uvidíš ve `npx wrangler whoami`).
+  // "account_id": "<account-id>",
+
+  // Workers AI (free tier) + KV pro rate limit, logy použití, návrhy změn a zdraví modelů.
+  "ai": { "binding": "AI" },
+  // Vytvoř KV namespace: npx wrangler kv namespace create ADMIN_KV → id níže.
+  "kv_namespaces": [{ "binding": "ADMIN_KV", "id": "<kv-namespace-id>" }],
+
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api/*"]
+  },
+  "workers_dev": false,
+
+  // Admin adresa(y). Doména musí být ve stejném Cloudflare účtu; chránit Cloudflare Access.
+  "routes": [
+    { "pattern": "admin.example.cz", "custom_domain": true }
+  ],
+
+  "vars": {
+    "GEMINI_MODEL": "gemini-3.5-flash-lite",
+    "GEMINI_FALLBACK": "gemini-3.1-flash-lite-preview,gemini-3.6-flash",
+    "WORKERS_AI_MODEL": "@cf/openai/gpt-oss-20b",
+    "WORKERS_AI_FALLBACK": "@cf/google/gemma-4-26b-a4b-it,@cf/meta/llama-3.3-70b-instruct-fp8-fast"
+  }
+}

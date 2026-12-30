@@ -1,0 +1,1036 @@
+(() => {
+  const chatEl = document.getElementById("chat");
+  const form = document.getElementById("form");
+  const input = document.getElementById("input");
+  const send = document.getElementById("send");
+  const fileInput = document.getElementById("fileInput");
+  const siteNameEl = document.getElementById("siteName");
+  const siteLinkEl = document.getElementById("siteLink");
+  const siteSelectEl = document.getElementById("siteSelect");
+  const userEl = document.getElementById("user");
+
+  const state = {
+    me: null,
+    siteId: null,
+    history: [],   // konverzace pro kontext AI
+    log: [],       // zobrazené zprávy (ukládá se do localStorage)
+    busy: false,
+    prefs: loadPrefs(),
+    picked: null,
+    previewPage: "",
+    eta: {},
+  };
+
+  function loadPrefs() {
+    try { return JSON.parse(localStorage.getItem("vibeAdminPrefs") || "{}") || {}; } catch (e) { return {}; }
+  }
+  function storePrefs(p) {
+    state.prefs = p;
+    try { localStorage.setItem("vibeAdminPrefs", JSON.stringify(p)); } catch (e) {}
+  }
+  function siteStorageKey() { return "vibeAdminSite:" + (state.me ? state.me.email : ""); }
+  function logKey() { return "vibeAdminLog:" + (state.me ? state.me.email : "") + ":" + (state.siteId || ""); }
+  function currentSite() {
+    if (!state.me) return null;
+    return state.me.sites.find((s) => s.id === state.siteId) || state.me.sites[0] || null;
+  }
+  function siteQuery() { return "site=" + encodeURIComponent(state.siteId || ""); }
+
+  function saveLog() {
+    try { localStorage.setItem(logKey(), JSON.stringify(state.log.slice(-60))); } catch (e) {}
+  }
+  function loadLog() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(logKey()) || "[]");
+      return Array.isArray(raw) ? raw : [];
+    } catch (e) { return []; }
+  }
+  function clearLog() {
+    try { localStorage.removeItem(logKey()); } catch (e) {}
+  }
+
+  // --- horní lišta ---
+  function renderSite() {
+    const site = currentSite();
+    if (!site) return;
+    siteNameEl.textContent = site.name;
+    if (site.url) {
+      siteLinkEl.href = site.url;
+      siteLinkEl.textContent = site.url.replace(/^https?:\/\//, "");
+      siteLinkEl.hidden = false;
+    } else {
+      siteLinkEl.hidden = true;
+    }
+    document.title = "Správa: " + site.name;
+    if (siteSelectEl) siteSelectEl.value = site.id;
+  }
+
+  function greetingText() {
+    const site = currentSite();
+    return "Dobrý den! Napište, co mám na webu " + (site && site.name ? "(" + site.name + ") " : "") + "změnit – třeba „na stránce Kontakt změň telefon na 777 123 456“ nebo „přepiš text v sekci O nás“. Můžete také připojit obrázek nebo PDF (sponka vpravo dole).";
+  }
+
+  function resetChat(clearSaved) {
+    chatEl.innerHTML = "";
+    state.log = [];
+    state.history = [];
+    if (clearSaved) clearLog();
+    const hello = document.createElement("div");
+    hello.className = "msg assistant";
+    const p = document.createElement("p");
+    p.textContent = greetingText();
+    hello.appendChild(p);
+    chatEl.appendChild(hello);
+  }
+
+  function renderSavedLog() {
+    chatEl.innerHTML = "";
+    state.history = [];
+    for (const m of state.log) {
+      if (m.role === "proposal") { renderProposal(m.proposal); continue; }
+      addMessage(m.role, m.text, m.actions, m.commitUrl, { persist: false, increment: false });
+      if ((m.role === "user" || m.role === "assistant") && typeof m.text === "string" && m.text.trim()) {
+        state.history.push({ role: m.role, text: m.text });
+      }
+    }
+    if (state.history.length > 20) state.history = state.history.slice(-20);
+  }
+
+  function setSite(id, remember) {
+    state.siteId = id;
+    if (remember) { try { localStorage.setItem(siteStorageKey(), id); } catch (e) {} }
+    renderSite();
+    state.log = loadLog();
+    if (state.log.length) renderSavedLog();
+    else resetChat(false);
+    refreshZipLink();
+    if (!historyOverlay.hidden) { loadHistory(); loadTags(); }
+  }
+
+  // --- chat ---
+  function scrollDown() { chatEl.scrollTop = chatEl.scrollHeight; }
+
+  function addMessage(role, text, actions, commitUrl, opts) {
+    const persist = !opts || opts.persist !== false;
+    const el = document.createElement("div");
+    el.className = "msg " + role;
+    for (const para of String(text).split(/\n{2,}/)) {
+      const p = document.createElement("p");
+      p.textContent = para;
+      el.appendChild(p);
+    }
+    if (actions && actions.length) {
+      const ul = document.createElement("ul");
+      ul.className = "actions";
+      for (const a of actions) {
+        const li = document.createElement("li");
+        const file = String(a.path || "");
+        const safe = /^[\w .\/-]+$/.test(file) ? file : "";
+        if (a.type === "commit") {
+          li.className = "ok";
+          li.textContent = "Uloženo: " + (a.message || "úprava webu");
+          if (commitUrl) {
+            li.append(" – ");
+            const link = document.createElement("a");
+            link.href = commitUrl; link.target = "_blank"; link.rel = "noopener";
+            link.textContent = "detail";
+            li.appendChild(link);
+          }
+        } else if (a.type === "delete") {
+          li.textContent = "Smazáno: " + safe;
+        } else {
+          li.textContent = "Upraveno: " + safe;
+        }
+        ul.appendChild(li);
+      }
+      el.appendChild(ul);
+    }
+    chatEl.appendChild(el);
+    scrollDown();
+    if (persist && (role === "user" || role === "assistant")) {
+      state.log.push({ role, text, actions: actions || undefined, commitUrl: commitUrl || undefined });
+      if (state.log.length > 60) state.log = state.log.slice(-60);
+      saveLog();
+    }
+    return el;
+  }
+
+  let typingTimer = null;
+
+  function setTyping(on, text) {
+    let el = document.getElementById("typing");
+    if (on) {
+      if (!el) {
+        el = document.createElement("div");
+        el.id = "typing";
+        el.className = "msg assistant typing-msg";
+        el.innerHTML = '<div class="typing-row"><span class="typing-dots" aria-hidden="true"><i></i><i></i><i></i></span><span class="typing-text" role="status" aria-live="polite"></span></div><div class="typing-meta"></div>';
+        chatEl.appendChild(el);
+        scrollDown();
+        state.typingStart = Date.now();
+        if (typingTimer) clearInterval(typingTimer);
+        typingTimer = setInterval(updateTypingMeta, 1000);
+      }
+      if (text !== undefined) {
+        const t = el.querySelector(".typing-text");
+        if (t) t.textContent = text || "AI pracuje…";
+      }
+      updateTypingMeta();
+      scrollDown();
+    } else if (el) {
+      el.remove();
+      if (typingTimer) { clearInterval(typingTimer); typingTimer = null; }
+    } else if (typingTimer) {
+      clearInterval(typingTimer);
+      typingTimer = null;
+    }
+  }
+
+  function typingStatus(text) {
+    const t = document.querySelector("#typing .typing-text");
+    if (t && text) { t.textContent = text; scrollDown(); }
+  }
+
+  function updateTypingMeta() {
+    const el = document.getElementById("typing");
+    if (!el) return;
+    const meta = el.querySelector(".typing-meta");
+    if (!meta) return;
+    const sec = Math.max(0, Math.round((Date.now() - (state.typingStart || Date.now())) / 1000));
+    const mm = Math.floor(sec / 60);
+    const ss = String(sec % 60).padStart(2, "0");
+    let txt = mm + ":" + ss;
+    const site = currentSite();
+    const eta = site && state.eta ? state.eta[site.id] : null;
+    if (eta && eta.avgSec) {
+      txt += " · obvykle ~" + eta.avgSec + " s";
+      if (sec > Math.max(eta.avgSec * 2, 45)) txt += " · trvá to déle než obvykle, pokračuji…";
+    }
+    meta.textContent = txt;
+  }
+
+  function pushHistory(role, text) {
+    state.history.push({ role, text });
+    if (state.history.length > 20) state.history.splice(0, state.history.length - 20);
+  }
+
+  // Ověření po nasazení
+  async function verifyAndReport(sha) {
+    if (!sha) return;
+    const el = addMessage("assistant", "Ověřuji, že je změna na webu…", null, null, { persist: false });
+    try {
+      const res = await fetch("/api/verify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ site: state.siteId, sha }),
+      });
+      const d = await res.json();
+      let text;
+      if (res.ok && d.ok) {
+        text = "✓ Změna je na webu (ověřeno: web vrací " + d.liveStatus + ").";
+      } else if (res.ok && d.deployed && d.liveStatus >= 200 && d.liveStatus < 300 && d.missing && d.missing.length) {
+        text = "⚠ Změna je nasazená, ale na webu jsem nenašel očekávaný text: „" + d.missing.join("“, „") + "“. Zkontroluj to prosím.";
+      } else if (res.ok && !d.deployed) {
+        text = "⚠ Změna je uložená, ale nasazení na web zatím neproběhlo úspěšně (" + (d.runConclusion || d.runStatus || "neznámý stav") + "). Zkus to za chvíli znovu nebo mrkni do historie.";
+      } else {
+        text = "⚠ Změnu jsem uložil, ale živý web se mi zatím nepodařilo ověřit (" + (d.liveStatus || d.error || d.liveError || "bez odpovědi") + ").";
+      }
+      el.innerHTML = "";
+      const p = document.createElement("p");
+      p.textContent = text;
+      el.appendChild(p);
+      state.log.push({ role: "assistant", text });
+      if (state.log.length > 60) state.log = state.log.slice(-60);
+      saveLog();
+      scrollDown();
+    } catch (e) {
+      el.innerHTML = "";
+      const p = document.createElement("p");
+      p.textContent = "⚠ Ověření na webu se nepovedlo: " + (e.message || e);
+      el.appendChild(p);
+    }
+  }
+
+  function autoGrow() {
+    input.style.height = "auto";
+    input.style.height = Math.min(input.scrollHeight, 160) + "px";
+  }
+  input.addEventListener("input", autoGrow);
+
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      form.requestSubmit();
+    }
+  });
+
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    let text = input.value.trim();
+    if (!text || state.busy) return;
+    state.busy = true;
+    send.disabled = true;
+    input.value = "";
+    autoGrow();
+    if (state.picked) {
+      text = text + "\n\n[Vybraný prvek: " + state.picked.snippet + " | stránka " + state.picked.page + " | selektor " + state.picked.selector + "]";
+      clearPick();
+    }
+
+    addMessage("user", text);
+    setTyping(true, "Posílám zadání…");
+    try {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 300000);
+      let data = null;
+      try {
+        const res = await fetch("/api/chat", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ site: state.siteId, history: state.history, message: text, prefs: state.prefs }),
+          signal: ctrl.signal,
+        });
+        if (!res.ok) {
+          const raw = await res.text().catch(() => "");
+          let msgErr = "Chyba serveru";
+          try { const j = JSON.parse(raw); if (j.error) msgErr = j.error; } catch (e) {}
+          throw new Error(msgErr);
+        }
+        const reader = res.body.getReader();
+        const dec = new TextDecoder();
+        let buf = "";
+        while (true) {
+          const chunk = await reader.read();
+          if (chunk.done) break;
+          buf += dec.decode(chunk.value, { stream: true });
+          let nl;
+          while ((nl = buf.indexOf("\n")) >= 0) {
+            const line = buf.slice(0, nl);
+            buf = buf.slice(nl + 1);
+            if (!line.trim()) continue;
+            let ev;
+            try { ev = JSON.parse(line); } catch (e) { continue; }
+            if (ev.type === "status") typingStatus(ev.text);
+            else if (ev.type === "result") data = ev;
+            else if (ev.type === "error") throw new Error(ev.error || "Chyba serveru");
+          }
+        }
+      } finally {
+        clearTimeout(timer);
+      }
+      setTyping(false);
+      if (!data) throw new Error("AI nevrátila odpověď.");
+      pushHistory("user", text);
+      pushHistory("assistant", data.reply);
+      addMessage("assistant", data.reply, data.actions, data.commitUrl);
+      if (data.proposal) addProposal(data.proposal);
+      if (data.commitSha) await verifyAndReport(data.commitSha);
+    } catch (err) {
+      setTyping(false);
+      const msg = err && err.name === "AbortError" ? "AI dlouho neodpovídá. Zkus to prosím znovu." : (err.message || err);
+      addMessage("error", "Něco se nepovedlo: " + msg, null, null, { persist: false });
+    } finally {
+      state.busy = false;
+      send.disabled = false;
+      input.focus();
+    }
+  });
+
+  // --- nahrávání souborů ---
+  const ALLOWED_EXT = ["jpg", "jpeg", "png", "webp", "avif", "gif", "svg", "ico", "pdf"];
+  const MAX_FILE = 5 * 1024 * 1024;
+
+  function readAsDataUrl(file) {
+    return new Promise((resolve, reject) => {
+      const fr = new FileReader();
+      fr.onload = () => resolve(String(fr.result || ""));
+      fr.onerror = () => reject(new Error("Soubor se nepodařilo přečíst."));
+      fr.readAsDataURL(file);
+    });
+  }
+
+  async function uploadOne(file) {
+    const ext = (file.name.match(/\.([a-z0-9]+)$/i) || [])[1];
+    const lower = ext ? ext.toLowerCase() : "";
+    if (!ALLOWED_EXT.includes(lower)) throw new Error("Nepodporovaný typ souboru (povolené: " + ALLOWED_EXT.join(", ") + ").");
+    if (file.size > MAX_FILE) throw new Error("Soubor je příliš velký (max. 5 MB).");
+    const dataUrl = await readAsDataUrl(file);
+    const res = await fetch("/api/upload", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ site: state.siteId, filename: file.name, data: dataUrl }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || "Nahrání se nepovedlo.");
+    return data;
+  }
+
+  fileInput.addEventListener("change", async () => {
+    const files = Array.from(fileInput.files || []);
+    fileInput.value = "";
+    if (!files.length || state.busy) return;
+    state.busy = true;
+    send.disabled = true;
+    try {
+      for (const f of files) {
+        setTyping(true);
+        try {
+          const data = await uploadOne(f);
+          setTyping(false);
+          const msg = "Soubor nahrán do webu: " + data.path + ". Napiš, co s ním mám udělat (třeba „vlož ho do sekce O nás“).";
+          addMessage("assistant", msg);
+          pushHistory("assistant", "Do repa byl nahrán soubor " + data.path + ".");
+          if (data.sha) await verifyAndReport(data.sha);
+        } catch (err) {
+          setTyping(false);
+          addMessage("error", "Nahrání souboru " + f.name + " se nepovedlo: " + (err.message || err), null, null, { persist: false });
+        }
+      }
+    } finally {
+      state.busy = false;
+      send.disabled = false;
+      input.focus();
+    }
+  });
+
+  // --- historie změn ---
+  const historyOverlay = document.getElementById("historyOverlay");
+  const historyList = document.getElementById("historyList");
+  const backupList = document.getElementById("backupList");
+  const backupLabel = document.getElementById("backupLabel");
+  const backupBtn = document.getElementById("backupBtn");
+
+  function fmtDate(iso) {
+    if (!iso) return "";
+    const d = new Date(iso);
+    if (isNaN(d)) return iso;
+    try {
+      return d.toLocaleString("cs-CZ", { day: "numeric", month: "numeric", year: "numeric", hour: "2-digit", minute: "2-digit" });
+    } catch (e) { return d.toISOString().slice(0, 16).replace("T", " "); }
+  }
+
+  async function loadHistory() {
+    historyList.innerHTML = '<p class="panel-note">Načítám historii…</p>';
+    try {
+      const res = await fetch("/api/history?" + siteQuery());
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Chyba serveru");
+      renderHistory(data.commits || []);
+    } catch (err) {
+      historyList.innerHTML = "";
+      const p = document.createElement("p");
+      p.className = "panel-note";
+      p.textContent = "Historie se nepodařila načíst: " + (err.message || err);
+      historyList.appendChild(p);
+    }
+  }
+
+  async function revertWeb(sha, label, btn, actions) {
+    if (!window.confirm("Opravdu vrátit web " + (currentSite() ? currentSite().name : "") + " do stavu " + label + "?\n\nAktuální verze zůstane v historii, ale na webu bude tato starší podoba.")) return;
+    btn.disabled = true;
+    const busy = document.createElement("span");
+    busy.className = "hist-busy";
+    busy.textContent = "Vracím…";
+    actions.appendChild(busy);
+    try {
+      const res = await fetch("/api/revert", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ site: state.siteId, sha }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Chyba serveru");
+      busy.remove();
+      btn.remove();
+      const done = document.createElement("span");
+      done.className = "hist-current";
+      done.textContent = data.already ? "Tady už web je." : "Vráceno – změna se za chvíli projeví na webu.";
+      actions.appendChild(done);
+      addMessage("assistant", data.already ? "Web už je v tomto stavu." : "Web byl vrácen do stavu " + label + ".");
+      if (data.sha) verifyAndReport(data.sha);
+      setTimeout(() => { loadHistory(); loadTags(); }, 2500);
+    } catch (err) {
+      busy.remove();
+      btn.disabled = false;
+      const errEl = document.createElement("span");
+      errEl.className = "hist-busy";
+      errEl.textContent = "Nepovedlo se: " + (err.message || err);
+      actions.appendChild(errEl);
+    }
+  }
+
+  function renderHistory(commits) {
+    historyList.innerHTML = "";
+    if (!commits.length) {
+      const p = document.createElement("p");
+      p.className = "panel-note";
+      p.textContent = "Zatím tu nejsou žádné změny.";
+      historyList.appendChild(p);
+      return;
+    }
+    commits.forEach((c, idx) => {
+      const item = document.createElement("div");
+      item.className = "hist-item";
+
+      const when = document.createElement("div");
+      when.className = "hist-when";
+      when.textContent = fmtDate(c.date) + (c.author ? " · " + c.author : "");
+      item.appendChild(when);
+
+      const msg = document.createElement("div");
+      msg.className = "hist-msg";
+      msg.textContent = c.message || "(bez popisu)";
+      item.appendChild(msg);
+
+      if (c.files && c.files.length) {
+        const files = document.createElement("div");
+        files.className = "hist-files";
+        files.textContent = "Soubory: " + c.files.slice(0, 6).join(", ") + (c.files.length > 6 ? " …" : "");
+        item.appendChild(files);
+      }
+
+      const actions = document.createElement("div");
+      actions.className = "hist-actions";
+      if (idx === 0) {
+        const cur = document.createElement("span");
+        cur.className = "hist-current";
+        cur.textContent = "Aktuální stav";
+        actions.appendChild(cur);
+      } else {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.textContent = "Vrátit web sem";
+        btn.addEventListener("click", () => revertWeb(c.sha, fmtDate(c.date), btn, actions));
+        actions.appendChild(btn);
+      }
+      item.appendChild(actions);
+      historyList.appendChild(item);
+    });
+  }
+
+  // --- zálohy (tagy) ---
+  async function loadTags() {
+    backupList.innerHTML = "";
+    try {
+      const res = await fetch("/api/tags?" + siteQuery());
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Chyba serveru");
+      renderTags(data.tags || []);
+    } catch (err) {
+      const p = document.createElement("p");
+      p.className = "panel-note";
+      p.textContent = "Zálohy se nepodařilo načíst: " + (err.message || err);
+      backupList.appendChild(p);
+    }
+  }
+
+  function renderTags(tags) {
+    backupList.innerHTML = "";
+    if (!tags.length) {
+      const p = document.createElement("p");
+      p.className = "panel-note";
+      p.textContent = "Zatím žádné zálohy. Tlačítko „Vytvořit zálohu“ označí aktuální verzi webu.";
+      backupList.appendChild(p);
+      return;
+    }
+    tags.forEach((t) => {
+      const item = document.createElement("div");
+      item.className = "hist-item";
+      const when = document.createElement("div");
+      when.className = "hist-when";
+      when.textContent = "Záloha · " + fmtDate(t.date);
+      item.appendChild(when);
+      const name = document.createElement("div");
+      name.className = "hist-msg hist-tag";
+      name.textContent = t.name;
+      item.appendChild(name);
+      const actions = document.createElement("div");
+      actions.className = "hist-actions";
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.textContent = "Vrátit web sem";
+      btn.addEventListener("click", () => revertWeb(t.sha, "zálohy " + t.name, btn, actions));
+      actions.appendChild(btn);
+      const dl = document.createElement("a");
+      dl.className = "zip-link";
+      dl.href = "/api/zip?site=" + encodeURIComponent(state.siteId) + "&ref=" + encodeURIComponent(t.name);
+      dl.textContent = "Stáhnout ZIP";
+      actions.appendChild(dl);
+      item.appendChild(actions);
+      backupList.appendChild(item);
+    });
+  }
+
+  backupBtn.addEventListener("click", async () => {
+    if (state.busy) return;
+    backupBtn.disabled = true;
+    backupBtn.textContent = "Vytvářím…";
+    try {
+      const res = await fetch("/api/tag", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ site: state.siteId, label: backupLabel.value.trim() }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Chyba serveru");
+      backupLabel.value = "";
+      addMessage("assistant", "Záloha vytvořena: " + data.tag.name + " (aktuální verze webu je označená, najdeš ji v Historie → Zálohy).");
+      loadTags();
+    } catch (err) {
+      addMessage("error", "Zálohu se nepodařilo vytvořit: " + (err.message || err), null, null, { persist: false });
+    } finally {
+      backupBtn.disabled = false;
+      backupBtn.textContent = "Vytvořit zálohu";
+    }
+  });
+
+  function refreshZipLink() {
+    const z = document.getElementById("zipCurrent");
+    if (z) z.href = "/api/zip?site=" + encodeURIComponent(state.siteId || "");
+  }
+  document.getElementById("historyBtn").addEventListener("click", () => {
+    historyOverlay.hidden = false;
+    refreshZipLink();
+    loadHistory();
+    loadTags();
+  });
+  document.getElementById("historyClose").addEventListener("click", () => { historyOverlay.hidden = true; });
+  historyOverlay.addEventListener("click", (e) => { if (e.target === historyOverlay) historyOverlay.hidden = true; });
+
+  // --- nastavení AI ---
+  const settingsOverlay = document.getElementById("settingsOverlay");
+  const prefModel = document.getElementById("prefModel");
+  const useOwnKey = document.getElementById("useOwnKey");
+  const ownKeyFields = document.getElementById("ownKeyFields");
+  const prefProvider = document.getElementById("prefProvider");
+  const prefOwnModel = document.getElementById("prefOwnModel");
+  const prefApiKey = document.getElementById("prefApiKey");
+
+  function openSettings() {
+    const p = state.prefs || {};
+    prefModel.value = p.model || "";
+    const own = !!(p.provider && p.apiKey);
+    useOwnKey.checked = own;
+    ownKeyFields.hidden = !own;
+    prefProvider.value = p.provider || "gemini";
+    prefOwnModel.value = p.customModel || "";
+    prefApiKey.value = p.apiKey || "";
+    settingsOverlay.hidden = false;
+    loadUsage();
+    loadModels();
+  }
+  useOwnKey.addEventListener("change", () => { ownKeyFields.hidden = !useOwnKey.checked; });
+  document.getElementById("settingsBtn").addEventListener("click", openSettings);
+  document.getElementById("settingsClose").addEventListener("click", () => { settingsOverlay.hidden = true; });
+  document.getElementById("settingsCancel").addEventListener("click", () => { settingsOverlay.hidden = true; });
+  settingsOverlay.addEventListener("click", (e) => { if (e.target === settingsOverlay) settingsOverlay.hidden = true; });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") { settingsOverlay.hidden = true; historyOverlay.hidden = true; previewOverlay.hidden = true; }
+  });
+
+  document.getElementById("settingsSave").addEventListener("click", () => {
+    const p = {};
+    if (prefModel.value) p.model = prefModel.value;
+    if (useOwnKey.checked) {
+      p.provider = prefProvider.value;
+      if (prefOwnModel.value.trim()) p.customModel = prefOwnModel.value.trim();
+      if (prefApiKey.value.trim()) p.apiKey = prefApiKey.value.trim();
+    }
+    storePrefs(p);
+    settingsOverlay.hidden = true;
+    addMessage("assistant", "Nastavení AI uloženo. Platí jen v tomto prohlížeči.");
+  });
+
+  // --- nový chat ---
+  document.getElementById("newChatBtn").addEventListener("click", () => {
+    if (state.busy) return;
+    resetChat(true);
+    input.focus();
+  });
+
+  // --- použití AI (v nastavení) ---
+  async function loadUsage() {
+    const el = document.getElementById("usageList");
+    el.innerHTML = '<p class="panel-note">Načítám…</p>';
+    try {
+      const res = await fetch("/api/usage");
+      const d = await res.json();
+      const rows = d.usage || [];
+      el.innerHTML = "";
+      if (!rows.length) {
+        const p = document.createElement("p");
+        p.className = "panel-note";
+        p.textContent = "Zatím žádné záznamy.";
+        el.appendChild(p);
+        return;
+      }
+      for (const r of rows.slice(0, 20)) {
+        const div = document.createElement("div");
+        div.className = "usage-row";
+        let when = "";
+        try { when = new Date(r.ts).toLocaleString("cs-CZ", { day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit" }); } catch (e) { when = ""; }
+        const parts = [when, r.email || "", r.site || "", r.model || "?", r.ok ? "OK" : "chyba", r.ms ? Math.round(r.ms / 1000) + " s" : ""];
+        parts.forEach((txt, i) => {
+          const s = document.createElement("span");
+          s.textContent = txt;
+          if (i === 4) s.className = r.ok ? "u-ok" : "u-err";
+          div.appendChild(s);
+        });
+        el.appendChild(div);
+      }
+    } catch (e) {
+      el.innerHTML = '<p class="panel-note">Použití se nepodařilo načíst.</p>';
+    }
+  }
+
+  // --- návrh změny (potvrzení před uložením) ---
+  function updateProposalLog(p) {
+    for (const m of state.log) {
+      if (m.role === "proposal" && m.proposal && m.proposal.id === p.id) m.proposal.status = p.status;
+    }
+    saveLog();
+  }
+
+  function addProposal(proposal) {
+    proposal.status = proposal.status || "pending";
+    state.log.push({ role: "proposal", proposal });
+    if (state.log.length > 60) state.log = state.log.slice(-60);
+    saveLog();
+    renderProposal(proposal);
+  }
+
+  function renderProposal(p) {
+    const el = document.createElement("div");
+    el.className = "proposal";
+    const title = document.createElement("div");
+    title.className = "proposal-title";
+    title.textContent = "Navrhovaná změna: " + (p.message || "úprava webu");
+    el.appendChild(title);
+    for (const f of p.files || []) {
+      const row = document.createElement("div");
+      row.className = "proposal-file";
+      const b = document.createElement("b");
+      b.textContent = f.path;
+      row.appendChild(b);
+      const st = document.createElement("span");
+      st.className = "diffstat";
+      const a = document.createElement("span");
+      a.className = "add";
+      a.textContent = "+" + (f.added || 0);
+      const r = document.createElement("span");
+      r.className = "rem";
+      r.textContent = " −" + (f.removed || 0);
+      st.appendChild(a);
+      st.appendChild(document.createTextNode(" "));
+      st.appendChild(r);
+      if (f.status === "new") st.appendChild(document.createTextNode(" (nový soubor)"));
+      if (f.status === "deleted") st.appendChild(document.createTextNode(" (smazat)"));
+      row.appendChild(st);
+      if (f.preview && f.preview.length) {
+        const box = document.createElement("div");
+        box.className = "proposal-preview";
+        for (const line of f.preview) {
+          const l = document.createElement("div");
+          l.className = "pl " + (line.startsWith("+") ? "plus" : (line.startsWith("-") ? "minus" : ""));
+          l.textContent = line;
+          box.appendChild(l);
+        }
+        row.appendChild(box);
+      }
+      el.appendChild(row);
+    }
+    const status = p.status || "pending";
+    if (status === "pending") {
+      const actions = document.createElement("div");
+      actions.className = "proposal-actions";
+      const okBtn = document.createElement("button");
+      okBtn.type = "button";
+      okBtn.className = "confirm";
+      okBtn.textContent = "Potvrdit změnu";
+      const noBtn = document.createElement("button");
+      noBtn.type = "button";
+      noBtn.textContent = "Zamítnout";
+      okBtn.addEventListener("click", async () => {
+        okBtn.disabled = true;
+        noBtn.disabled = true;
+        try {
+          const res = await fetch("/api/confirm", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ site: state.siteId, id: p.id }) });
+          const data = await res.json();
+          if (!res.ok) throw new Error(data.error || "Chyba serveru");
+          p.status = "confirmed";
+          updateProposalLog(p);
+          actions.remove();
+          const sp = document.createElement("div");
+          sp.className = "proposal-status ok";
+          sp.textContent = "✓ Potvrzeno a uloženo: " + (data.message || p.message);
+          el.appendChild(sp);
+          addMessage("assistant", "Změna uložena: " + (data.message || p.message) + ".");
+          if (data.commitSha) await verifyAndReport(data.commitSha);
+        } catch (err) {
+          okBtn.disabled = false;
+          noBtn.disabled = false;
+          const sp = document.createElement("div");
+          sp.className = "proposal-status";
+          sp.textContent = "Nepovedlo se: " + (err.message || err);
+          el.appendChild(sp);
+        }
+      });
+      noBtn.addEventListener("click", async () => {
+        okBtn.disabled = true;
+        noBtn.disabled = true;
+        try {
+          await fetch("/api/reject", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ site: state.siteId, id: p.id }) });
+          p.status = "rejected";
+          updateProposalLog(p);
+          actions.remove();
+          const sp = document.createElement("div");
+          sp.className = "proposal-status";
+          sp.textContent = "Zamítnuto – web se nezměnil.";
+          el.appendChild(sp);
+        } catch (err) {
+          okBtn.disabled = false;
+          noBtn.disabled = false;
+        }
+      });
+      actions.appendChild(okBtn);
+      actions.appendChild(noBtn);
+      el.appendChild(actions);
+    } else {
+      const sp = document.createElement("div");
+      sp.className = "proposal-status" + (status === "confirmed" ? " ok" : "");
+      sp.textContent = status === "confirmed" ? "✓ Potvrzeno a uloženo." : "Zamítnuto – web se nezměnil.";
+      el.appendChild(sp);
+    }
+    chatEl.appendChild(el);
+    scrollDown();
+  }
+
+  // --- náhled webu + výběr prvku ---
+  const previewOverlay = document.getElementById("previewOverlay");
+  const previewFrame = document.getElementById("previewFrame");
+  const previewPage = document.getElementById("previewPage");
+  const previewReload = document.getElementById("previewReload");
+  const previewLive = document.getElementById("previewLive");
+  const pickBar = document.getElementById("pickBar");
+  const pickText = document.getElementById("pickText");
+  const pickClear = document.getElementById("pickClear");
+
+  function clearPick() {
+    state.picked = null;
+    pickBar.hidden = true;
+    pickText.textContent = "";
+  }
+  pickClear.addEventListener("click", clearPick);
+
+  function cssSelector(el) {
+    if (!el || el.nodeType !== 1) return "";
+    if (el.id) return "#" + el.id;
+    const parts = [];
+    let cur = el;
+    let depth = 0;
+    while (cur && cur.nodeType === 1 && depth < 5) {
+      const tag = cur.tagName.toLowerCase();
+      if (tag === "html" || tag === "body") break;
+      let part = tag;
+      if (typeof cur.className === "string" && cur.className.trim()) {
+        const cls = cur.className.trim().split(/\s+/).filter(Boolean).slice(0, 2);
+        if (cls.length) part += "." + cls.join(".");
+      }
+      const parent = cur.parentElement;
+      if (parent) {
+        const same = Array.from(parent.children).filter((c) => c.tagName === cur.tagName);
+        if (same.length > 1) part += ":nth-of-type(" + (same.indexOf(cur) + 1) + ")";
+      }
+      parts.unshift(part);
+      if (cur.id) { parts[0] = "#" + cur.id; break; }
+      cur = parent;
+      depth++;
+    }
+    return parts.join(" > ");
+  }
+
+  function snippetOf(el) {
+    let html = el.outerHTML || "";
+    html = html.replace(/\s+/g, " ");
+    if (html.length > 180) html = html.slice(0, 177) + "…";
+    return html;
+  }
+
+  function attachPicker() {
+    let doc = null;
+    try { doc = previewFrame.contentDocument; } catch (e) { return; }
+    if (!doc) return;
+    let last = null;
+    doc.addEventListener("mouseover", (e) => {
+      const el = e.target;
+      if (el && el.nodeType === 1 && el !== last) {
+        if (last) { last.style.removeProperty("outline"); last.style.removeProperty("outline-offset"); }
+        el.style.setProperty("outline", "2px solid #2563eb", "important");
+        el.style.setProperty("outline-offset", "2px", "important");
+        last = el;
+      }
+    });
+    doc.addEventListener("mouseout", (e) => {
+      if (e.target === last && last) { last.style.removeProperty("outline"); last.style.removeProperty("outline-offset"); last = null; }
+    });
+    doc.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const el = e.target;
+      if (!el || el.nodeType !== 1) return;
+      state.picked = { snippet: snippetOf(el), selector: cssSelector(el), page: state.previewPage || "" };
+      pickText.textContent = "Vybraný prvek: " + state.picked.snippet + " · " + state.picked.page + " · " + state.picked.selector;
+      pickBar.hidden = false;
+      previewOverlay.hidden = true;
+      input.focus();
+    }, true);
+  }
+
+  function loadPreview(page) {
+    state.previewPage = page;
+    previewFrame.src = "/api/preview/" + encodeURIComponent(state.siteId) + "/" + page.split("/").map(encodeURIComponent).join("/") + "?t=" + Date.now();
+  }
+
+  async function openPreview() {
+    const site = currentSite();
+    if (!site) return;
+    previewOverlay.hidden = false;
+    previewLive.href = site.url;
+    previewPage.innerHTML = "";
+    previewFrame.src = "about:blank";
+    try {
+      const res = await fetch("/api/pages?" + siteQuery());
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Chyba serveru");
+      const pages = data.pages || [];
+      for (const p of pages) {
+        const opt = document.createElement("option");
+        opt.value = p;
+        opt.textContent = p;
+        previewPage.appendChild(opt);
+      }
+      const first = pages.includes("index.html") ? "index.html" : (pages[0] || "index.html");
+      previewPage.value = first;
+      loadPreview(first);
+    } catch (e) {
+      previewPage.innerHTML = "<option>Chyba načtení</option>";
+    }
+  }
+
+  previewPage.addEventListener("change", () => loadPreview(previewPage.value));
+  previewReload.addEventListener("click", () => loadPreview(previewPage.value));
+  previewFrame.addEventListener("load", () => {
+    if (previewFrame.src && previewFrame.src !== "about:blank") attachPicker();
+  });
+  document.getElementById("previewBtn").addEventListener("click", openPreview);
+  document.getElementById("previewClose").addEventListener("click", () => { previewOverlay.hidden = true; });
+  previewOverlay.addEventListener("click", (e) => { if (e.target === previewOverlay) previewOverlay.hidden = true; });
+
+  // --- dostupné AI modely (health check) ---
+  const MODEL_LABELS = {
+    "gemini-3.8-flash": "Gemini 3.8 Flash",
+    "gemini-3.7-flash": "Gemini 3.7 Flash",
+    "gemini-3.6-flash": "Gemini 3.6 Flash",
+    "gemini-3.5-flash-lite": "Gemini 3.5 Flash-Lite",
+    "gemini-3.1-flash-lite-preview": "Gemini 3.1 Flash-Lite",
+  };
+  function modelLabel(id) { return MODEL_LABELS[id] || id; }
+  function healthStatus(e) {
+    const now = Date.now();
+    if (e.status === "ok" || (e.until && e.until <= now)) return { cls: "ok", text: e.ms ? Math.round(e.ms / 100) / 10 + " s" : "dostupný" };
+    if (e.status === "quota") return { cls: "bad", text: "limit" };
+    if (e.status === "busy") return { cls: "warn", text: "vytížený" };
+    return { cls: "bad", text: "nedostupný" };
+  }
+  function renderModelRow(e, kind) {
+    const row = document.createElement("div");
+    row.className = "model-row";
+    const name = document.createElement("span");
+    name.className = "model-name";
+    name.textContent = modelLabel(e.model) + (kind === "workers-ai" ? " (Workers AI)" : "");
+    row.appendChild(name);
+    const st = healthStatus(e);
+    const badge = document.createElement("span");
+    badge.className = "model-badge " + st.cls;
+    badge.textContent = st.text;
+    row.appendChild(badge);
+    return row;
+  }
+  async function loadModels() {
+    const list = document.getElementById("modelsList");
+    const status = document.getElementById("modelsStatus");
+    if (!list) return;
+    status.textContent = "Načítám…";
+    list.innerHTML = "";
+    try {
+      const res = await fetch("/api/models");
+      const d = await res.json();
+      const h = d.health || {};
+      renderModels(h, status, list);
+    } catch (e) {
+      status.textContent = "Stav modelů se nepodařilo načíst.";
+    }
+  }
+  function renderModels(h, status, list) {
+    list.innerHTML = "";
+    const when = h.checkedAt ? new Date(h.checkedAt).toLocaleString("cs-CZ", { day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit" }) : "zatím neproběhla";
+    status.textContent = "Poslední kontrola: " + when;
+    for (const e of h.gemini || []) list.appendChild(renderModelRow(e, "gemini"));
+    for (const e of h.workersAi || []) list.appendChild(renderModelRow(e, "workers-ai"));
+    if (!(h.gemini || []).length && !(h.workersAi || []).length) {
+      const p = document.createElement("p");
+      p.className = "panel-note";
+      p.textContent = "Zatím žádná data – klikni na Zkontrolovat teď.";
+      list.appendChild(p);
+    }
+  }
+  const modelsRefreshBtn = document.getElementById("modelsRefresh");
+  if (modelsRefreshBtn) {
+    modelsRefreshBtn.addEventListener("click", async () => {
+      const list = document.getElementById("modelsList");
+      const status = document.getElementById("modelsStatus");
+      modelsRefreshBtn.disabled = true;
+      modelsRefreshBtn.textContent = "Kontroluji…";
+      status.textContent = "Zkouším modely…";
+      try {
+        const res = await fetch("/api/models/refresh", { method: "POST" });
+        const d = await res.json();
+        renderModels(d.health || {}, status, list);
+      } catch (e) {
+        status.textContent = "Kontrola se nepovedla.";
+      } finally {
+        modelsRefreshBtn.disabled = false;
+        modelsRefreshBtn.textContent = "Zkontrolovat teď";
+      }
+    });
+  }
+
+  // --- PWA ---
+  if ("serviceWorker" in navigator) {
+    navigator.serviceWorker.register("/sw.js").catch(() => {});
+  }
+
+  // --- start ---
+  fetch("/api/me").then((r) => (r.ok ? r.json() : null)).then((me) => {
+    if (!me) return;
+    state.me = me;
+    state.eta = me.eta || {};
+    userEl.textContent = me.email;
+    const sites = me.sites || [];
+    if (sites.length > 1) {
+      siteSelectEl.innerHTML = "";
+      for (const s of sites) {
+        const opt = document.createElement("option");
+        opt.value = s.id;
+        opt.textContent = s.name;
+        siteSelectEl.appendChild(opt);
+      }
+      siteSelectEl.hidden = false;
+      siteSelectEl.addEventListener("change", () => setSite(siteSelectEl.value, true));
+    }
+    let saved = null;
+    try { saved = localStorage.getItem(siteStorageKey()); } catch (e) {}
+    const initial = sites.some((s) => s.id === saved) ? saved : (sites[0] ? sites[0].id : null);
+    if (initial) setSite(initial, false);
+  }).catch(() => {});
+})();
