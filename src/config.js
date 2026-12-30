@@ -6,7 +6,7 @@
 //   url        – živá adresa webu (odkaz v hlavičce + kontrola po nasazení)
 //   repo       – GitHub repo s obsahem webu (owner/nazev)
 //   branch     – větev s nasazeným obsahem (obvykle main)
-//   webDirs    – spravované složky pro obnovu a hromadnou úpravu ("" jen kořen)
+//   webDirs    – spravované složky pro všechny operace ("" jen kořen)
 //   webFiles   – jednotlivé soubory mimo HTML spravované v kořeni
 //   workflow   – volitelný název souboru nasazovacího workflow
 //   uploadDir  – kam ukládat nahrané soubory (vzhledem ke kořeni repa)
@@ -19,6 +19,8 @@ export const SITES = {
     url: "https://example.cz",
     repo: "tvuj-ucet/demo-web",
     branch: "main",
+    extensions: ["html", "htm", "css", "js", "mjs", "jpg", "jpeg", "png", "webp", "avif", "gif", "ico", "pdf", "woff", "woff2", "ttf"],
+    dailyBudget: 500, // Počet náročných požadavků za den UTC, nula vypne operace.
     webDirs: ["", "assets", "css", "js", "images", "blog"],
     webFiles: ["style.css", "styles.css", "app.js", "script.js", "favicon.ico"],
     uploadDir: "assets",

@@ -2,6 +2,8 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "vibe-admin",
   "main": "src/index.js",
+  // Skript výběru v náhledu musí fungovat samostatně bez pomocných funkcí bundleru.
+  "keep_names": false,
   "compatibility_date": "2026-12-01",
 
   // Doplň ID svého Cloudflare účtu (uvidíš ve `npx wrangler whoami`).
@@ -16,9 +18,10 @@
   "assets": {
     "directory": "./public",
     "binding": "ASSETS",
-    "run_worker_first": ["/api/*"]
+    "run_worker_first": true
   },
   "workers_dev": false,
+  "preview_urls": false,
 
   // Admin adresa(y). Doména musí být ve stejném Cloudflare účtu; chránit Cloudflare Access.
   "routes": [
@@ -26,6 +29,7 @@
   ],
 
   "vars": {
+    "GEMINI_BILLING_CONFIRMED": "0",
     "GEMINI_MODEL": "gemini-3.5-flash-lite",
     "GEMINI_FALLBACK": "gemini-3.6-flash",
     "WORKERS_AI_MODEL": "@cf/openai/gpt-oss-20b",

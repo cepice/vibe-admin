@@ -18,21 +18,23 @@ GitHub repo webu  ──►  GitHub Action  ──►  hosting (FTP/FTPS nebo Cl
 
 - **Multi-web admin** – jeden Worker pro víc webů; po přihlášení Googlem vidí uživatel jen weby, které mu v `src/config.js` patří (`USERS`).
 - **Chat s AI** – česky, s proudícím průběhem („Čtu index.html…“, „Upravuji…“), časomírou a odhadem doby úpravy z historie.
-- **Potvrzení před uložením** – AI změny nejdřív ukáže jako návrh (soubory, +/− řádky, barevný náhled) a commitne až po kliknutí na **Potvrdit**.
-- **Historie změn a návrat** – seznam commitů ze repa; tlačítko „Vrátit web sem“ (nový commit s obnovou spravovaných cest).
+- **Návrh před uložením** ukazuje seznam souborů, rozbalitelný celý rozdíl a izolovaný náhled před a po. Rizikové změny potřebují nejdřív schválení správce, potom potvrzení autora.
+- **Historie změn a návrat** ukazuje commity a umožňuje připravit návrh obnovy spravovaných cest.
+
 - **Zálohy** – štítek verze (git tag) jedním kliknutím, přehled záloh, „Vrátit web sem“ i u zálohy, stažení ZIPu (aktuální web i libovolná záloha).
-- **Náhled webu s výběrem prvku** – náhled ze stejné domény (servírovaný z repa, bez zásahu do hostingu); klik na prvek vloží do chatu jeho HTML snippet, soubor a CSS selektor – AI pak přesně ví, co měnit.
-- **Nahrávání souborů** – sponka v chatu: obrázek/PDF (max 5 MB) se commitne do repa a AI ho může vložit do HTML.
+- **Náhled webu s výběrem prvku** zobrazuje soubory z repa v izolovaném rámci. Dotyk připojí k příštímu zadání úryvek HTML, stránku a selektor.
+- **Nahrávání souborů** přidá obrázek nebo PDF do návrhu. V chatu pak můžeš požádat o vložení do stránky.
+
 - **Kontrola po nasazení** – prohlížeč se krátkými dotazy ptá na stav nasazovacího workflow. Worker porovná změněné soubory včetně nového textu se stejnou verzí na GitHubu a zkontroluje i klíčové texty na úvodní stránce.
-- **Zdraví modelů** – jednou za čas na pozadí otestuje dostupné Gemini a Workers AI modely (dostupný / limit / vytížený) a řadí je podle toho; nové lepší modely se chytnou samy. V Nastavení je přehled a tlačítko „Zkontrolovat teď“.
-- **Vlastní model a API klíč** – v Nastavení lze zvolit preferovaný model nebo zadat vlastní klíč (Google Gemini, OpenAI, Groq, OpenRouter; ukládá se jen v prohlížeči uživatele).
-- **Rate limit a logy** – max 8 zpráv/min a 300/den na uživatele, poslední použití AI (e-mail, web, model, čas) v Nastavení.
+- **Nastavení AI** umožňuje zkontrolovat dostupnost modelů a vybrat vlastní model a klíč. Uložení klíče jen pro relaci je předvolené. Staré společné předvolby se při prvním přihlášení odstraní.
+- **Limity a logy** zahrnují omezení chatu na 8 zpráv za minutu a 300 za den na uživatele a samostatný rozpočet webu. [Informace o údajích](public/udaje.html) jsou v Nastavení.
+
 - **PWA a mobil** – manifest, ikony, service worker; responzivní UI s dotykovými cíli 38–44 px.
 
 ## Co potřebuješ
 
 - **Cloudflare účet** (free stačí): Workers, KV, D1, Workers AI (10 000 neuronů/den), Zero Trust / Access (Google login, free do 50 uživatelů).
-- **GitHub účet** (free) – jedno privátní repo na každý web (nebo jedno repo s více weby) + Actions (sdílený kredit podle [aktuálního tarifu](https://docs.github.com/en/billing/concepts/product-billing/github-actions)).
+- **GitHub účet** (free) – jedno privátní repo na každý web + Actions (sdílený kredit podle [aktuálního tarifu](https://docs.github.com/en/billing/concepts/product-billing/github-actions)).
 - **GitHub fine-grained token** na repa webů (Contents: Read and write, Actions: Read).
 - Pro bezplatný provoz v EHP používej Workers AI. [Podmínky Gemini API](https://aistudio.google.com/docs/terms) vyžadují pro klientské aplikace v EHP aktivní billing. Bez rozhodnutí majitele nepřidávej klíč ani přes Nastavení.
 - **Hosting webu** – cokoliv s FTP/FTPS (GitHub Action to tam nahraje) nebo Cloudflare (viz `templates/deploy-cf.yml`).
@@ -46,7 +48,7 @@ Nahraj obsah statického webu do privátního repa (větev `main`). Do repa zkop
 
 Ověř, že push do `main` web opravdu nasadí (Actions → Run workflow / zelená fajfka).
 
-> Tip: pro FTP použij FTPS (`protocol: ftps`, `security: strict`); kdyby server neměl platný certifikát, dej `security: loose`.
+> Pro FTP používej FTPS s platným certifikátem. Při chybě oprav ověření certifikátu na hostingu.
 
 ### 2. GitHub token
 GitHub → Settings → Developer settings → **Fine-grained tokens** → Generate new token:
@@ -57,7 +59,7 @@ GitHub → Settings → Developer settings → **Fine-grained tokens** → Gener
 U privátních repozitářů potřebuje kontrola [běhů workflow](https://docs.github.com/en/rest/actions/workflow-runs#list-workflow-runs-for-a-repository) oprávnění Actions. Při chybě 403 zkontroluj také výběr repozitářů, platnost tokenu a kvótu. Uložení změny a ověření nasazení mají samostatný výsledek.
 
 ### 3. Gemini klíč (jen po schválení billingu)
-[aistudio.google.com](https://aistudio.google.com) → Get API key. Bez něj poběží jen Workers AI (pomalejší, ale zdarma).
+Výchozí Workers AI Google klíč nepotřebuje. Pouze majitel může po ověření placeného projektu v soukromé konfiguraci nastavit `GEMINI_BILLING_CONFIRMED` na řetězec `"1"`. Výchozí `"0"` blokuje přímé Gemini včetně vlastního klíče, záloh, katalogu a sond. Přepínač je prohlášení majitele. Worker neověřuje stav fakturace klíče. Před povolením prověř i projekty vlastních klíčů a [podmínky poskytovatelů](docs/BEZPECNOST.md).
 
 ### 4. Cloudflare Worker
 ```bash
@@ -70,7 +72,9 @@ V soukromé konfiguraci Wrangleru doplň následující hodnoty. Do veřejného 
 - `account_id` (uvidíš v `npx wrangler whoami`),
 - `kv_namespaces[0].id` a `d1_databases[0].database_id` (z předchozího kroku),
 - `routes` – admin adresa (doména musí být ve tvém Cloudflare účtu),
-- případně `vars` (výchozí modely).
+- `vars.TEAM_DOMAIN` ve tvaru `https://tym.cloudflareaccess.com` bez koncového lomítka a `vars.POLICY_AUD` z nastavení Access aplikace. Pro jednu aplikaci použij řetězec, pro víc aplikací objekt podle hostitele, například `{"prvni.invalid":"aud-prvni","druhy.invalid":"aud-druhe"}`. Nepoužívej společný seznam publik pro různé aplikace.
+- `vars.SITE_ADMINS` jako objekt, například `{"demo":["spravce@example.invalid"]}`. Uživatel musí mít web zároveň v `USERS` a povolený v Access. Bez správce nelze rizikový návrh zveřejnit. Skutečné hodnoty udržuj v soukromé kopii mimo veřejné repo.
+- Před prvním nasazením připrav Access a weby podle kroků 5 a 6. Zkontroluj i konkrétní informace pro klienty v `public/udaje.html`.
 
 Následující příkazy jsou pro majitele po kontrole účtu a schválení nasazení. Před nasazením aplikuj [migraci D1](https://developers.cloudflare.com/d1/reference/migrations/). Při aktualizaci zachovej stávající secrets.
 
@@ -87,10 +91,10 @@ Zero Trust → Access → Applications → Add an application → **Self-hosted*
 - Policy: Allow → Include → **Emails** (e-maily, kteří smí dovnitř),
 - Identity provider: Google (Zero Trust → Settings → Authentication).
 
-Bez Access aplikace je admin dostupný komukoliv z internetu! (API bez Access hlaviček sice vrátí 401, ale UI je vidět a přihlášení neřeší.)
+Worker ověřuje [Access JWT](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/authorization-cookie/validating-json/) i před vydáním souborů aplikace. Kontroluje podpis pomocí veřejných klíčů týmu, vydavatele, publikum, expiraci a případné nbf. Čte pouze ověřený e-mail. Chybějící konfigurace nebo neplatný token znamenají HTTP 401. Zachovej `run_worker_first: true`, vypnuté `workers_dev` i `preview_urls` a Access na všech adresách.
 
 ### 6. Weby a uživatelé
-V `src/config.js` uprav `SITES` (repo, url, uploadDir, checkTexts, rules) a `USERS` (e-mail → weby). Pak `npx wrangler deploy`.
+V soukromé kopii `src/config.js` uprav `SITES` a `USERS`. Pro každý web nastav samostatné repo, větev, URL, pravidla, `webDirs`, `webFiles`, `extensions`, `uploadDir`, kontrolní texty a `dailyBudget`. Historie a ZIP zahrnují celé repo. Nedávej do něj tajné údaje ani data jiného zákazníka.
 
 Otevři admin adresu, přihlas se Googlem a vyzkoušej: krátký dotaz, úpravu (ukáže se návrh → Potvrdit), Historii a Náhled.
 
@@ -101,40 +105,41 @@ Otevři admin adresu, přihlas se Googlem a vyzkoušej: krátký dotaz, úpravu 
 4. Když má web vlastní admin adresu: přidat ji do `routes` a vytvořit pro ni Access aplikaci (policy s e-maily).
 5. `npx wrangler deploy`.
 
-## Návrhy a přechod na Fázi 1
+## Návrhy a přechod na Fázi 2
 
-- Před přechodem dokonči nebo zamítni staré návrhy. Nová verze je kvůli chybějícím SHA nepřijme. Po přechodu obnov otevřené záložky.
+- Před přechodem dokonči nebo zamítni staré návrhy. Při rozpracovaném ukládání ověř také poslední commit. Při zastavených zápisech aplikuj migrace 0001 a 0002 podle kroku 4. Druhá odmítne staré rozpracované návrhy bez kontroly rizik, přidá schvalování a tabulku `request_limits`. Po přechodu obnov otevřené záložky.
 - Jeden uživatel má na webu jeden návrh. Další zpráva ho upřesní. Rozpracovanou verzi lze zamítnout nebo pokračovat v chatu. Nový chat vymaže místní historii, aktivní návrh zůstává. Po změně větve včetně jiného souboru návrh zamítni a zopakuj zadání.
 - [KV neposkytuje atomické změny](https://developers.cloudflare.com/kv/concepts/how-kv-works/). Tabulka `proposal_slots` v D1 proto podmíněným zápisem hlídá aktuální verzi a SHA připravovaného commitu. Bez migrace chat a návrhy bezpečně skončí chybou. D1 uchovává nejvýše jeden řádek na dvojici web a e-mail. Po hodině záznam přestane platit, metadata zůstanou do přepsání příštím návrhem. Obsah v KV vyprší po hodině. Při krátké prodlevě KV obnov stránku.
 - Textové úpravy podporují UTF-8 do 512 KiB. AI čte nejvýše 48 000 jednotek UTF-16 najednou, může vybrat řádky od 1 včetně. Delší soubor upravuje přes přesnou náhradu. Hromadná náhrada pracuje až s 24 spravovanými HTML stránkami v dávce. To jsou místní ochranné meze aplikace, výkon ve Free je třeba změřit.
-- Před obnovou nastav u každého webu `webDirs` podle struktury repa. Složky se procházejí včetně podsložek. Prázdný řetězec povolí jen kořen, tam se obnovuje HTML a položky `webFiles`. Platí i omezení typů v `managedFile`. Skryté cesty, symlinky a workflow se neobnovují. Zkontroluj, zda se spravované složky nepřekrývají s jiným webem.
+- Před přidáním webu nastav u každého webu `webDirs` podle struktury repa. Složky se procházejí včetně podsložek. Prázdný řetězec povolí jen kořen, tam se obnovuje HTML a položky `webFiles`. Platí i omezení typů v `managedFile`. Skryté cesty, symlinky a workflow se neobnovují. Zkontroluj, zda se spravované složky nepřekrývají s jiným webem.
 - U vlastního workflow nastav `workflow` na jméno souboru bez složky. Jinak se hledají šablony `deploy-ftp.yml` a `deploy-cf.yml` pro danou větev, push a SHA. Prohlížeč provede nejvýše 36 dotazů, během čekání s odstupem 3 s. Po nasazení se kontrolují nejvýše tři změněné cesty na dotaz. Smazaný soubor má vrátit 404 nebo 410. Přepis adres, optimalizace obsahu či cache hostingu mohou způsobit neshodu i po úspěšném běhu. Při neúplném seznamu souborů zůstane výsledek neověřený.
-- Při návratu k dřívějšímu Workeru nejdřív uzavři návrhy a počkej na expiraci starých klíčů. Vrať společně Worker i PWA a obnov záložky. Nové návrhy mají vlastní jmenný prostor. Předchozí verze D1 nepoužívá, tabulku není třeba mazat. Návrat Workeru nevrací již uložené změny klientských webů.
+- Při návratu k dřívějšímu Workeru nejdřív uzavři návrhy a počkej na expiraci starých klíčů. Vrať společně Worker i PWA a obnov záložky. Nové návrhy mají vlastní jmenný prostor. Ve Fázi 1 ponech rozšířené tabulky D1. Před opětovným přechodem na Fázi 2 nech staré návrhy vypršet. Při návratu se ztratí ochrany Fáze 2, přístup omez v Access a nenechávej dostupný původní náhled. Návrat Workeru nevrací již uložené změny klientských webů.
 
 ## Jak se uvnitř co řeší
 
 ### AI a limity zdarma
-- Výchozí řetěz: vlastní klíč (Nastavení) → ruční volba modelu → zdravé Gemini modely (flash dřív než lite, podle verze) → `GEMINI_MODEL`/`GEMINI_FALLBACK` → Workers AI.
+- Standardně se použije Workers AI. Vlastní klíč a ruční volba mají přednost. Pokud majitel povolí Gemini a nastaví serverový klíč, budou modely Gemini před zálohou Workers AI.
+
 - Seznam pro UI i chat vrací server přes `/api/models` podle konfigurace a dostupných vazeb. U Gemini se zachovávají celé [části odpovědi včetně podpisů](https://aistudio.google.com/docs/thought-signatures.md?generate-content=true). Při přechodu na jiný model běží kolo znovu od posledního uloženého návrhu. Celkem má 14 kroků.
 - [Workers AI](https://developers.cloudflare.com/workers-ai/platform/pricing/) sdílí 10 000 neuronů denně. Formáty tří modelů a omezení ověření uvádí [plán](docs/ROADMAP.md).
 
 - Když model vrátí 429, Worker si ho poznamená (denní limit → 6 h pauza, minutový → 90 s) a příště ho přeskočí.
-- **Zdraví modelů** se obnovuje líně (max 1× za 12 h) při otevření adminu + ručně v Nastavení – záměrně bez cronu: Cloudflare free účet má limit 5 cron triggerů. Jeden testovací požadavek na model je spotřeba minimální.
+- Chyby modelů se vyhodnocují při chatu. Ruční kontrola v Nastavení spotřebovává kvótu každého testovaného modelu a opakuje výsledek mladší než deset minut. Bez nového cronu.
+
 - Workers AI modely jsou dobré na dotazy a `replace_text` (přesnou náhradu úseku), ale celý soubor přepisují nespolehlivě – proto nástroj `replace_text` preferuje prompt.
 
 ### Bezpečnost
 - `GH_TOKEN`, `GEMINI_API_KEY` jsou Workers secrets – nikdy ne v repu. `.dev.vars` je v `.gitignore`.
 - FTP/SFTP údaje jsou jen v GitHub Secrets daného webu; klient je nikdy nevidí.
-- Worker ověřuje e-mail z hlaviček Cloudflare Access (`Cf-Access-Authenticated-User-Email` + JWT) a `USERS`; kdo není v Access policy, se na admin vůbec nedostane.
-- Vlastní výběr webu se kontroluje na serveru (`pickSite`), ne jen v UI.
-- Nahrané soubory: povolené typy (jpg, png, webp, avif, gif, svg, ico, pdf), max 5 MB, sanitizovaný název.
-- `DEV_MODE=1` + hlavička `X-Dev-Email` je jen pro lokální testování – v produkci nikdy nenasazovat (když se nasadí, kdokoliv s touto hlavičkou předstírá e-mail; ochranu drží jen Access).
-- Návrhy změn (KV) platí 1 h a jsou vázané na e-mail a web; potvrdit je může jen autor.
+- Každý POST vyžaduje stejný Origin, `Sec-Fetch-Site: same-origin` a JSON do 256 KiB, u nahrávání do 7 MiB včetně base64. Prohlížeč bez těchto hlaviček zápis neprovede.
+- Nahrávání do 5 MiB s jednou příponou jpg, jpeg, png, webp, avif, gif, ico nebo pdf. Ověřují se úvodní bajty a povolená cesta. SVG je zakázané. Kontrola nenahrazuje antivir. Jeden návrh smí mít do 24 souborů a 20 MiB po serializaci.
+- Změny skriptů, stránek s aktivním obsahem, formuláři, rámci nebo možným přesměrováním se kontrolují konzervativně včetně starších značek. Správce otevře **Historie → Ke schválení** a zkontroluje celý rozdíl. Schválí konkrétní verzi. Autor použije **Ověřit schválení** a **Potvrdit změnu**. Úprava schválení ruší.
+- Místní limity na web za kalendářní minutu jsou 8 nahrání, 3 obnovy, 3 zálohy, 3 stažení ZIP, 40 kontrol nasazení, 1 kontrola modelů, 12 zpráv a 12 potvrzení. Sdílený denní počet těchto požadavků je standardně 500 podle UTC. I neúspěšný pokus může odečíst požadavek. Tyto limity nezaručují dostupnost kvót poskytovatelů.
 
 ### Datové klíče v KV (`ADMIN_KV`)
 - `rl:<email>` – rate limit (časy za poslední minutu + denní počet),
-- `usage:recent` – posledních 80 použití AI (pro přehled a odhad délky),
-- `draft-v1:<uuid>` – návrh změny k potvrzení (TTL 1 h),
+- `usage:recent` – nejvýše 80 použití AI za 7 dní bez ukládání e-mailu do nových záznamů,
+- `draft-v2:<uuid>` – návrh změny k potvrzení (TTL 1 h),
 - `ai:health` – výsledky kontroly modelů.
 
 ### API endpointy
@@ -144,9 +149,12 @@ Otevři admin adresu, přihlas se Googlem a vyzkoušej: krátký dotaz, úpravu 
 | POST | `/api/chat` | stream (NDJSON): stavy + výsledek / návrh změny |
 | GET | `/api/proposal?site=` | aktuální návrh přihlášeného uživatele |
 | POST | `/api/confirm`, `/api/reject` | potvrzení / zamítnutí návrhu (commit) |
-| POST | `/api/upload` | nahrání souboru do repa |
+| GET | `/api/diff?site=&id=&path=` | obě celé textové verze pro porovnání |
+| GET | `/api/reviews?site=` | návrhy ke schválení pro správce webu |
+| POST | `/api/approve` | souhlas správce s verzí bez zveřejnění |
+| POST | `/api/upload` | přidání přílohy do návrhu |
 | GET | `/api/history?site=` | commity (popis, datum, soubory) |
-| POST | `/api/revert` | návrat webu do stavu z commitu/tagu |
+| POST | `/api/revert` | návrh obnovy webu z commitu/tagu |
 | GET/POST | `/api/tags`, `/api/tag` | zálohy (git tagy) |
 | GET | `/api/zip?site=&ref=` | stažení ZIPu verze |
 | GET | `/api/pages`, `/api/preview/<site>/<path>` | náhled webu z repa |
@@ -157,7 +165,10 @@ Otevři admin adresu, přihlas se Googlem a vyzkoušej: krátký dotaz, úpravu 
 ## Struktura projektu
 ```
 src/config.js       weby + uživatelé (jediná věc, kterou měníš při přidání webu)
-src/index.js        Worker: auth, chat, AI providery, GitHub, historie, KV
+src/security.js     ověření Access, POST a rozpočty
+src/policy.js       povolené cesty, přílohy a rizika
+src/preview.js      izolovaný náhled a výběr prvku
+src/index.js        Worker: chat, AI providery, GitHub, historie, KV
 src/proposals.js    verze a potvrzení návrhů
 migrations/         postupné změny D1
 test/               izolované regresní testy
@@ -178,13 +189,12 @@ npx wrangler deploy --dry-run
 npm run dev
 ```
 
-DEV_MODE používej pouze při lokálním vývoji bez provozních klíčů. Nikdy jej nenasazuj.
+Pro lokální test dej `DEV_MODE=1` do ignorovaného souboru `.dev.vars`, použij výhradně hostitele `localhost` a pošli hlavičku `X-Dev-Email` s hodnotou z ukázkových USERS. Bez ní se nenačte ani PWA. Nikdy nenasazuj vývojový režim, nepoužívej provozní klíče. Wrangler může volat skutečné vazby. Pro izolované testy použij `npm test`.
 
 ## Omezení
 - Statické weby bez buildu (HTML/CSS/JS). Weby s buildem by potřebovaly krok buildu v Action.
 - AI neumí upravovat obrázky (jen je nahradit/vložit); fotku nahraješ přes sponku.
-- Free kvóty Gemini/Workers AI jsou malé – při vytížení se hodí vlastní klíč nebo placený tier.
-- Náhled servíruje soubory z repa (ne živý web) a přepisuje absolutní odkazy; formuláře a externí skripty se mohou chovat jinak než na produkci.
+- Náhled zobrazí bezpečnou část HTML a až 60 místních zdrojů na rámec. Neprovádí skripty, neodesílá formuláře, nenačítá vzdálené služby ani SVG. Vzhled se může lišit. Přímo otevřený náhled bez nadřazeného adminu nezíská místní přílohy. PDF a fonty se v porovnání uvádějí jako přílohy.
 
 ## Licence
 MIT – viz [LICENSE](LICENSE).

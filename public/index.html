@@ -43,7 +43,7 @@
   <form id="form" class="composer">
     <textarea id="input" rows="1" placeholder="Co mám na webu změnit?" autocomplete="off"></textarea>
     <label class="attach" title="Nahrát soubor (obrázek, PDF)">
-      <input id="fileInput" type="file" accept=".jpg,.jpeg,.png,.webp,.avif,.gif,.svg,.ico,.pdf" multiple hidden>
+      <input id="fileInput" type="file" accept=".jpg,.jpeg,.png,.webp,.avif,.gif,.ico,.pdf" multiple hidden>
       <span aria-hidden="true">📎</span>
       <span class="sr-only">Nahrát soubor</span>
     </label>
@@ -57,6 +57,7 @@
         <h2 id="histTitle">Historie změn</h2>
         <button id="historyClose" class="ghost icon" type="button" aria-label="Zavřít">✕</button>
       </div>
+      <section id="reviews" hidden></section>
       <div class="backup-box">
         <div class="backup-head">Zálohy (štítek verze)</div>
         <div class="backup-row">
@@ -66,8 +67,8 @@
         <div id="backupList" class="history-list"></div>
         <a id="zipCurrent" class="zip-link" href="#">Stáhnout aktuální web (ZIP)</a>
       </div>
-      <div class="backup-head" style="margin-top:6px">Změny</div>
-      <p class="panel-note">Každá změna je uložená jako verze. Tlačítkem „Vrátit web sem“ se obnoví spravované soubory webu z daného okamžiku (historii to nemění).</p>
+      <div class="backup-head">Změny</div>
+      <p class="panel-note">Každá změna je uložená jako verze. Tlačítkem „Vrátit web sem“ se připraví návrh obnovy souborů z daného okamžiku (historii to nemění).</p>
       <div id="historyList" class="history-list"></div>
     </aside>
   </div>
@@ -85,7 +86,7 @@
         <a id="previewLive" href="#" target="_blank" rel="noopener">Živý web ↗</a>
       </div>
       <p class="panel-note">Klikni na prvek, který chceš upravit – vloží se ti do chatu jako upřesnění.</p>
-      <iframe id="previewFrame" class="preview-frame" title="Náhled webu"></iframe>
+      <iframe sandbox="allow-scripts" id="previewFrame" class="preview-frame" title="Náhled webu"></iframe>
     </aside>
   </div>
 
@@ -120,7 +121,9 @@
             <input id="prefApiKey" type="password" placeholder="Vlož svůj API klíč" autocomplete="off">
           </label>
         </div>
-        <p class="panel-note">Klíč se ukládá jen ve tvém prohlížeči a posílá se pouze našemu adminu. Když vlastní model selže nebo není vyplněný, použije se výchozí.</p>
+        <label class="check"><input type="checkbox" id="sessionOnly" checked> Uložit klíč jen pro tuto relaci v kartě</label>
+        <p class="panel-note">Klíč dostane admin a zvolený poskytovatel. Po vypnutí této volby zůstane klíč v prohlížeči i po zavření. Když vlastní model selže, může zadání dostat výchozí model.</p>
+        <a href="/udaje.html" target="_blank" rel="noopener">Jak zpracováváme údaje</a>
       </fieldset>
       <div class="panel-actions">
         <button id="settingsCancel" type="button" class="ghost">Zrušit</button>
@@ -141,6 +144,6 @@
     </div>
   </div>
 
-  <script src="/app.js?v=8" defer></script>
+  <script src="/app.js?v=9" defer></script>
 </body>
 </html>

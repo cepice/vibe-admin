@@ -24,7 +24,22 @@ Klient musí vidět, co schvaluje. Zveřejnit se smí přesně potvrzená změna
 | Prompt injection v textu, HTML nebo metadatech | Nežádoucí pokyn ovlivní plán AI či přenos dat | Oddělit data od instrukcí a omezit možnosti nástrojů na serveru. Syntetický obsah s protichůdnou instrukcí nesmí rozšířit oprávnění ani změnit pravidla. |
 | Napadená závislost nebo Action | Změna výstupu, publikace jiného obsahu, ztráta přístupových údajů | Minimum závislostí, lockfile, recenze aktualizací, připnutí akcí na SHA a omezení oprávnění. Testy PR bez provozních klíčů, schválení nasazení a nacvičená obnova. |
 
-## Ověření Fáze 2
+## Změny ve Fázi 2
+
+Stav k 30. 12. 2026. Následující tabulka auditu zachovává původní zjištění pro srovnání. Postup konfigurace je v [README](../README.md).
+
+- Worker ověřuje Access i pro statické soubory. Používá `jose` a [veřejné klíče konkrétního týmu](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/authorization-cookie/validating-json/). Chybějící ověření zastaví požadavek. Načtení klíčů může přidat externí požadavek. V rámci instance se klíče znovu využívají. Pro více aplikací používat mapu hostitelů.
+- [Statické hlavičky](https://developers.cloudflare.com/workers/static-assets/headers/) doplňuje Worker včetně vlastních chyb. [CSP](https://www.w3.org/TR/CSP3/) na náhledu používá sandbox i při přímém otevření. Obsah webu je argumentem jednorázového skriptu. Do dokumentu se kopírují jen vybrané prvky a atributy. Skripty webu, formuláře, aktivní rámce a externí zdroje jsou vyřazené. Styly mohou zkreslit zobrazení. Rozhodující je proto celý textový rozdíl.
+- Rodič spojí okno právě otevřeného rámce, neprůhledný původ a náhodný identifikátor načtení. Přijme jednorázový MessageChannel. Povolený je pouze výběr v hlavním náhledu a požadavky na omezenou množinu lokálních podkladů. Rodič je načítá v přihlášené relaci a předá přes kanál jako text nebo data obrázku či fontu. Nepředává přihlašovací údaje. Při otevření v samostatné kartě tento kanál chybí.
+- Samostatný původ bez API by omezil dopady případné chyby CSP. Pro další izolaci zvolit samostatnou doménu mimo rozsah cookies adminu. Zobrazovací služba by přijímala pouze jednorázové oprávnění na konkrétní web, cestu a verzi s krátkou expirací, bez GitHub tokenu. Vyžaduje také samostatné nastavení Access, DNS a ověření na mobilech. Tato změna žádnou novou doménu nezřizuje.
+- Politika souborů kontroluje cesty, včetně vnořených částí, normalizace, přípon a povolených složek. Obsah nástrojů a vybraný prvek jsou nedůvěryhodné. Model nemá funkci schválení ani potvrzení. Může navrhnout chybný obsah i na povolené cestě. Kontroluj celý diff. Fotky mohou stále obsahovat metadata. Na hostingu vypni spouštění serverového kódu ve složkách s obsahem.
+- Kontrola rizik je konzervativní, může požádat o schválení i kvůli existujícímu formuláři nebo skriptu. Nerozhoduje o bezpečnosti libovolného JavaScriptu. Nové návrhy a jejich revize mají náhodné ID a oddělený obsah v KV. D1 ukládá souhlas jen k téže verzi. Oprávnění musí platit i při potvrzení. Správce může schválit i vlastní návrh. Pokud má rozhodovat druhá osoba, přiděl správu jinému účtu.
+- [Přesměrování ZIP](https://docs.github.com/en/rest/repos/contents#download-a-repository-archive-zip) obsluhuje Worker ručně, povoluje pouze HTTPS na codeload.github.com a nepředává token dál. ZIP a historie jsou z celého repa. Každý klient potřebuje samostatné repo bez citlivých souborů.
+- V šablonách je [řízení souběhu](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency) a čtení obsahu. Aktivní přenos se neruší. GitHub může nahradit čekající běh novějším. Ověřené revize jsou [checkout](https://github.com/actions/checkout/commit/11d5960a326750d5838078e36cf38b85af677262), [wrangler-action](https://github.com/cloudflare/wrangler-action/commit/9acf94ace14e7dc412b076f2c5c20b8ce93c79cd) a [FTPS](https://github.com/SamKirkland/FTP-Deploy-Action/commit/a51268f67f6605236975928ae28b0f7e9971d50a). Úprava šablon nezmění již zkopírované workflow.
+- Záznam použití již nezapisuje e-mail ani jméno vlastního modelu. Staré položky KV mohou zůstat do přepsání nebo smazání správcem. Na výstupu se filtrují podle stáří a webu. Klientský popis je na [stránce o údajích](../public/udaje.html). D1 uchovává metadata posledního návrhu včetně e-mailu a případného schvalovatele do přepsání. Při odebrání uživatele naplánuj i odstranění záznamů a zohledni zálohy.
+- Výchozí poskytovatel je Workers AI. Přímý přístup ke Gemini vyžaduje výslovný souhlas. Výběr názvu obsahujícího Gemini je při vypnutí blokován také u vlastního prostředníka. Server neověří skryté přesměrování nebo aliasy u další služby. Před použitím prověř skutečné dodavatele a účty.
+
+## Výchozí nálezy Fáze 2
 
 Odkazy na řádky bez názvu souboru míří do src/index.js. **Potvrzeno** popisuje pozorované chování kódu či dokumentované podmínky. Úspěch skutečného útoku se z toho neodvozuje. V auditní fázi neprobíhaly žádné útoky ani pokusy proti provozu.
 
@@ -44,13 +59,15 @@ Odkazy na řádky bez názvu souboru míří do src/index.js. **Potvrzeno** popi
 | 2.5 GitHub | **Potvrzeno.** github 1119–1129 i ZIP 159–162 používají sdílený GH_TOKEN. Obě šablony templates/deploy-*.yml používají verze akcí místo SHA, chybí permissions a concurrency. | Viz návrh níže. Zachovat striktní ověření FTPS certifikátu, z README a šablony odstranit doporučení uvolňovat ověření. |
 | 2.6 Podmínky | **Potvrzeno.** modelChain 457–498 připouští Gemini před Workers AI, chybí potvrzení billingu i stránka o údajích. Skutečný tarif a soulad konkrétního zpracování **nelze ověřit**. | Výchozí Workers AI po doložení funkčnosti. Každé alternativní směrování včetně automatického přechodu podřídit schválené politice webu. |
 
-### Jak oddělit náhled a oprávnění
+### Původní návrh izolace a přechod na GitHub App
 
 Při sandboxu má dokument neprůhledný původ. Samotná hodnota origin „null“ nepotvrdí odesílatele. Rodič musí kontrolovat event.source proti právě otevřenému rámci, jednorázovou vazbu na jeho načtení, povolený druh, strukturu a délku zprávy. Při navigaci či změně webu vazbu zrušit. Rámec smí předat jen výběr. Před nasazením ověřit přímé zobrazení i rámec, CSS a obrázky za Access, mobilní výběr a odmítnutí cizích zpráv.
 
 Pro GitHub App udržovat serverové mapování webu na instalaci a repo. Až po kontrole členství vyžádat [instalační token](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-an-installation-access-token-for-a-github-app) omezený na jedno repo a potřebná oprávnění. GitHub uvádí platnost jednu hodinu. Čtení obsahu, zápis schválených změn a kontrola Actions mají různé potřeby. Token se nesmí dostat do PWA, promptu ani logu. Pro sdílené repo je nutné dále omezit cesty, historii a export. Preferovat samostatné repo pro web. Přechod vyžaduje rozhodnutí majitele a ověření instalace mimo tuto fázi.
 
-## Podklady pro klientskou stránku o údajích
+Navržený postup pro GitHub App je nejdřív zkusit jedno testovací repo. [Vytvořit instalační token](https://docs.github.com/en/rest/apps/apps#create-an-installation-access-token-for-an-app) s omezením na jediné repository_ids ze serverové konfigurace. Pro prohlížení postačí Contents read, pro zápis a tagy Contents write, pro kontrolu nasazení Actions read. Oprávnění ke změně workflow nepřidělovat. Klíč aplikace uložit odděleně jako Worker secret. Dočasný token držet pouze v paměti s klíčem podle instalace, repa a oprávnění. Před expirací obnovit, po odebrání instalace zastavit operaci. Při chybě nepřepínat automaticky na původní široký token. Po ověření všech repozitářů může majitel starý token zrušit.
+
+## Podklady pro klientskou stránku o údajích ve výchozí revizi
 
 | Dnešní tok | Rozsah a uchování ve výchozí revizi |
 | --- | --- |

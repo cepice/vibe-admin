@@ -291,15 +291,15 @@ button.ghost:disabled { opacity: .5; cursor: default; transform: none; }
 .proposal-file .diffstat { color: var(--muted); font-size: 12px; margin-left: 6px; font-variant-numeric: tabular-nums; }
 .proposal-file .add { color: var(--ok); font-weight: 600; }
 .proposal-file .rem { color: var(--err); font-weight: 600; }
-.proposal-preview {
-  display: flex; flex-direction: column; gap: 1px;
-  padding: 7px 8px; background: var(--soft); border: 1px solid var(--line); border-radius: 10px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11.5px; line-height: 1.5;
-  max-height: 210px; overflow: auto;
-}
-.proposal-preview .pl { white-space: pre-wrap; overflow-wrap: anywhere; padding: 1px 5px; border-radius: 4px; }
-.proposal-preview .pl.plus { color: var(--ok); background: var(--ok-bg); }
-.proposal-preview .pl.minus { color: var(--err); background: var(--err-bg); }
+.proposal { width: 100%; overflow-wrap: anywhere; }
+.proposal summary { padding: 10px 0; cursor: pointer; color: var(--accent); font-weight: 600; }
+.risk { padding: 12px; border-radius: 10px; white-space: pre-wrap; background: var(--warn-bg); color: var(--warn); }
+.full-diff { white-space: pre-wrap; font: 13px/1.6 monospace; max-height: 55vh; overflow: auto; padding: 8px; background: var(--soft); }
+.compare { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 12px; }
+.compare iframe, .compare img { display: block; width: 100%; border: 1px solid var(--line); background: white; }
+.compare iframe { height: 45vh; }
+#reviews .proposal { margin: 10px 0; }
+
 .proposal-actions { display: flex; gap: 8px; margin-top: 2px; }
 .proposal-actions button {
   font: inherit; font-size: 13px; font-weight: 500; height: 36px; padding: 0 15px; border-radius: 10px; cursor: pointer;
@@ -382,3 +382,10 @@ button.ghost:disabled { opacity: .5; cursor: default; transform: none; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
 }
+
+body.privacy { display: block; height: auto; overflow: auto; }
+.privacy main { max-width: 46rem; margin: auto; padding: 2rem 1.25rem 4rem; }
+.privacy h1 { font-size: 1.75rem; line-height: 1.2; }
+.privacy h2 { font-size: 1.25rem; margin-top: 1.75rem; }
+.privacy li { margin-bottom: .75rem; }
+.privacy a { color: var(--accent); }
