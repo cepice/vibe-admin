@@ -13,7 +13,7 @@ AI správce statických webů pro netechnické klienty. Piš jednoduše česky, 
 
 ## Orientace a konvence
 
-- Worker v `src/index.js` obsluhuje `/api/*`, chat streamuje NDJSON. `src/config.js` obsahuje vzorové SITES a USERS. Vazby ADMIN_KV, ADMIN_DB, AI a ASSETS nastavuje `wrangler.jsonc`. Aktuální datové toky jsou v modelu hrozeb.
+- Worker v `src/index.js` deleguje `/api/*` do `src/routes.js`, chat streamuje NDJSON. `src/config.js` obsahuje vzorové SITES a USERS. Vazby ADMIN_DB, AI a ASSETS nastavuje `wrangler.jsonc`. Aktuální datové toky jsou v modelu hrozeb.
 - `public/` obsahuje PWA. Zachovej českou diakritiku, srozumitelné stavy, bezpečné vkládání textu a čerstvá data adminu. `templates/` obsahuje příklady pro repozitáře webů.
 - Bezpečnost vynucuj na serveru pro každý požadavek i nástroj. Ověř identitu, členství, roli, web, cestu, obsah, limit a verzi při návrhu i zápisu. Nedůvěřuj klientovi, modelu, promptu ani obsahu webu. Změny potvrzuje oprávněný člověk. Chybějící ověření zápis zastaví.
 - Kontext pro AI může být výřez. Podklad pro zápis musí být úplný a z jedné revize. Při konfliktu nevynucuj přepis. Obnova se týká jen spravovaných souborů. Rozlišuj návrh, commit, nasazení a ověření.
@@ -37,9 +37,12 @@ Skutečný deploy je vyhrazen majiteli. Samostatný lintovací skript zatím nee
 
 Zkontroluj diff a nové soubory včetně metadat. Aktualizuj checklist a Poučení. Do PR uveď změny a důvody, nový test ke každé opravě, výsledky celé sady, jednoduché ruční kroky s očekávaným výsledkem, dopad na bezplatné kvóty, migrace, postup návratu a co se nepodařilo ověřit. Nepovažuj otevřený PR za souhlas pokračovat.
 
+Místní měření spustíš příkazem `VIBE_BENCH=1 npm test -- --test-name-pattern=Měření`. [Poznámky k limitům](docs/LIMITY.md).
+
 ## Poučení
 
 - Fáze 0 · Porovnávej celý skutečný výsledek po bajtech. Souhrn řádků může skrýt ztrátu dat. U kvót rozlišuj zprávu s návrhem a bez něj. Schéma odpovědi ověřuj pro každý model a konkrétní rozhraní.
 - Fáze 1 · Změna verze návrhu vyžaduje podmíněný zápis. V KV drž oddělené neměnné verze, v D1 odkaz na právě platnou verzi a stav potvrzení. Při změně formátu odděl i jmenný prostor pro bezpečný návrat. Souběžné záložky a ztracená odpověď po commitu patří do regresních testů.
 
 - Fáze 2 · Otestuj také sestavený balíček z `wrangler deploy --dry-run`. Skript výběru se spouští samostatně v sandboxu a vyžaduje `keep_names: false`, jinak Wrangler může přidat nedostupnou pomocnou funkci. Při změnách náhledu ověř přímé otevření, styly, obrázky, výběr dotykem i oddělení účtů. Každá nová cesta k zápisu má projít společnou politikou a schválením přesné verze.
+- Fáze 3 · Testuj velikost jednoho řádku i celou transakci D1 včetně selhání uprostřed. Přesměrování a další pokusy počítej před voláním. Při změně modelů ověř i jejich sazby v `src/store.js`. Rozlišuj odhad účtu, měření CPU testovacího procesu a účtovanou spotřebu Workeru.

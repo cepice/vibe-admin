@@ -215,7 +215,7 @@ test("1.2 souběžné návrhy nemohou oba získat aktivní verzi", async t => {
 test("1.2 výsledek po úspěšném commitu přežije chybu úklidu i opakované potvrzení", async t => {
   const s = setup(t);
   const p = await s.propose(replace());
-  s.deleteFails = true;
+  s.db.exec("CREATE TRIGGER broken_cleanup BEFORE UPDATE ON proposals WHEN NEW.state='done' BEGIN SELECT RAISE(ABORT,'test'); END");
   assert.equal((await s.confirm(p)).commitSha, next);
   assert.equal((await s.confirm(p)).commitSha, next);
   assert.equal(s.commits, 1);
@@ -372,7 +372,7 @@ test("1.7 katalog serveru i ruční volba vynechají zrušený model", async t =
 
 test("1.7 pauza po chybě platí i pro nastavený model", async t => {
   const s = setup(t);
-  s.kv.set("ai:health", { workersAi:[{ model:models[0], status:"error", until:Date.now()+60000 }] });
+  s.db.prepare("INSERT INTO model_health VALUES (?,?,?,?,?,?)").run(models[0],"workersAi","error",Date.now(),Date.now()+60000,0);
   await s.chat(text("Dotaz"));
   assert.equal(s.ai[0].model, models[1]);
 });
@@ -749,7 +749,9 @@ test("2.3 cizí verze ani nečitelný soubor nezpřístupní neúplný diff", as
 test("2.3 opakované řádky ve velkém souboru nesmí v souhrnu ukázat nula změn",async t=>{
   const s=setup(t,{[page]:"řádek\n".repeat(600)});
   const p=await s.propose(write("řádek\n".repeat(601)));
-  assert.equal(p.files[0].added,1);
+  const diff=await s.api("diff?site=demo&id="+p.id+"&path="+page);
+  const {diffLines}=await import("../public/diff.js");
+  assert.equal(diffLines(diff.before,diff.after).filter(l=>l.startsWith("+")).length,1);
 });
 
 test("2.6 vypnuté Gemini se nesmí výslovně vybrat ani přes prostředníka",async t=>{
@@ -762,7 +764,9 @@ test("2.2 neplatná změna uploadu při potvrzení a odebrání role správce",a
   const s=setup(t);
   const data=readFileSync("public/icon-192.png").toString("base64");
   const {proposal:p}=await s.api("upload",{filename:"obrazek.png",data});
-  s.kv.get("draft-v2:"+p.id).changes[0].base64=btoa("text");
+  const stored=JSON.parse(s.db.prepare("SELECT value FROM proposal_parts WHERE id=?").get(p.id).value);
+  stored.changes[0].base64=btoa("text");
+  s.db.prepare("UPDATE proposal_parts SET value=? WHERE id=?").run(JSON.stringify(stored),p.id);
   assert.ok((await s.confirm(p)).error);
   await s.api("reject",{id:p.id});
   admin(t,s);
@@ -966,4 +970,65 @@ test("3.6 dva weby sdílí jeden běh ručních sond",async t=>{
   t.after(()=>{delete SITES.other;USERS[id].pop()});
   await Promise.all(["demo","other"].map(site=>s.api("models/refresh",{site})));
   assert.equal(s.ai.length,3);
+});
+
+if (process.env.VIBE_BENCH === "1") {
+  for (const [label,bytes,upload] of [["text",300000,false],["text",524288,false],["PNG",300000,true],["PNG",5242880,true]]) {
+    test("Měření "+label+" "+bytes,async t=>{
+      const s=setup(t,{[page]:"Praha"+"a".repeat(bytes-5)});
+      const header=readFileSync("public/icon-192.png");
+      const data=Buffer.concat([header,Buffer.alloc(bytes-header.length)]).toString("base64");
+      const samples=[];
+      for(let i=0;i<6;i++) {
+        const start=process.cpuUsage();
+        const p=upload ? (await s.api("upload",{filename:"foto.png",data})).proposal : await s.propose(replace());
+        const usage=process.cpuUsage(start);
+        assert.ok(p);
+        if(i) samples.push((usage.user+usage.system)/1000);
+        await s.api("reject",{id:p.id});
+      }
+      console.log("Medián CPU v Node (ms)",label,bytes,samples.sort((a,b)=>a-b)[2]);
+    });
+  }
+}
+
+test("3.5 při vyčerpání rozpočtu nezkoušet ani sondy a neoznačit model za vadný",async t=>{
+  const s=setup(t);
+  const old=SITES.demo.dailyNeurons;
+  t.after(()=>SITES.demo.dailyNeurons=old);
+  SITES.demo.dailyNeurons=0;
+  assert.match((await s.chat()).error,/rozpočet/);
+  assert.equal((await s.api("models/refresh",{})).status,429);
+  assert.equal(s.ai.length,0);
+  assert.equal(s.db.prepare("SELECT count(*) n FROM model_health").get().n,0);
+});
+
+test("3.4 prošlý obsah se uklidí i při novém nahrání bez chatu",async t=>{
+  const s=setup(t);
+  await s.propose(replace());
+  const later=Date.now()+3601000;
+  t.mock.method(Date,"now",()=>later);
+  USERS.druhy=["demo"];
+  t.after(()=>delete USERS.druhy);
+  const data=readFileSync("public/icon-192.png").toString("base64");
+  await s.api("upload",{filename:"foto.png",data},"druhy");
+  assert.equal(s.db.prepare("SELECT count(*) n FROM proposals").get().n,1);
+});
+
+test("3.5 stejné hledání a náhrada pro tři modely, srovnání nákladů na stejný počet tokenů",async t=>{
+  const {rates}=await import("../src/store.js");
+  const costs=[];
+  for(const model of models) {
+    await t.test(model,async t=>{
+      const s=setup(t);
+      s.env.WORKERS_AI_MODEL=model;
+      s.env.WORKERS_AI_FALLBACK="";
+      const r=await s.chat(tools(call("search_text",{text:"Praha"})),tools(replace(),save),text("OK"));
+      assert.ok((await s.confirm(r.proposal)).committed);
+      assert.equal(s.written.toString(),"Brno");
+      const [input,output]=rates[model];
+      costs.push((10000*input+500*output)/1e6);
+    });
+  }
+  assert.deepEqual(costs,[195.4565,104.5465,369.0825]);
 });

@@ -401,7 +401,29 @@
     });
   }
 
+  // Animované formáty necháváme beze změny. JPEG zmenšíme ještě před base64.
+  async function resizePhoto(file) {
+    if (!/\.jpe?g$/i.test(file.name) || file.size>25*1024*1024) return file;
+    const url=URL.createObjectURL(file);
+    try {
+      const image=new Image();
+      image.src=url;
+      await image.decode();
+      const ratio=Math.min(1,1920/Math.max(image.naturalWidth,image.naturalHeight));
+      if (ratio===1 && file.size<=MAX_FILE) return file;
+      const canvas=document.createElement("canvas");
+      canvas.width=Math.max(1,Math.round(image.naturalWidth*ratio));
+      canvas.height=Math.max(1,Math.round(image.naturalHeight*ratio));
+      canvas.getContext("2d").drawImage(image,0,0,canvas.width,canvas.height);
+      const blob=await new Promise(resolve=>canvas.toBlob(resolve,"image/jpeg",0.85));
+      if (blob?.type==="image/jpeg" && blob.size<file.size) return new File([blob],file.name,{type:blob.type});
+      return file;
+    } catch { return file; }
+    finally { URL.revokeObjectURL(url); }
+  }
+
   async function uploadOne(file) {
+    file=await resizePhoto(file);
     const ext = (file.name.match(/\.([a-z0-9]+)$/i) || [])[1];
     const lower = ext ? ext.toLowerCase() : "";
     if (!ALLOWED_EXT.includes(lower)) throw new Error("Nepodporovaný typ souboru (povolené: " + ALLOWED_EXT.join(", ") + ").");
@@ -559,13 +581,22 @@
   }
 
   // --- zálohy (tagy) ---
-  async function loadTags() {
-    backupList.innerHTML = "";
+  async function loadTags(page=1) {
+    const site=state.siteId;
+    if (page===1) backupList.replaceChildren();
     try {
-      const res = await fetch("/api/tags?" + siteQuery());
+      const res = await fetch("/api/tags?" + siteQuery()+"&page="+page);
       const data = await res.json();
       if (!res.ok) throw new Error(problem(data) || "Chyba serveru");
+      if (site!==state.siteId) return;
       renderTags(data.tags || []);
+      if (data.next) {
+        const more=document.createElement("button");
+        more.className="ghost";
+        more.textContent="Další zálohy";
+        more.onclick=()=>{more.remove();loadTags(data.next);};
+        backupList.append(more);
+      }
     } catch (err) {
       const p = document.createElement("p");
       p.className = "panel-note";
@@ -575,7 +606,6 @@
   }
 
   function renderTags(tags) {
-    backupList.innerHTML = "";
     if (!tags.length) {
       const p = document.createElement("p");
       p.className = "panel-note";
@@ -712,10 +742,17 @@
     const el = document.getElementById("usageList");
     el.innerHTML = '<p class="panel-note">Načítám…</p>';
     try {
-      const res = await fetch("/api/usage");
+      const res = await fetch("/api/usage?" + siteQuery());
       const d = await res.json();
       const rows = d.usage || [];
       el.innerHTML = "";
+      if (d.budget) {
+        const note=document.createElement("p");
+        note.textContent="Odhad zbývajících neuronů Workers AI do půlnoci UTC · účet " +
+          d.budget.accountRemaining.toLocaleString("cs-CZ")+" · web "+d.budget.siteRemaining.toLocaleString("cs-CZ")+
+          ". Počítáme jen provoz tohoto adminu.";
+        el.append(note);
+      }
       if (!rows.length) {
         const p = document.createElement("p");
         p.className = "panel-note";
@@ -728,7 +765,7 @@
         div.className = "usage-row";
         let when = "";
         try { when = new Date(r.ts).toLocaleString("cs-CZ", { day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit" }); } catch (e) { when = ""; }
-        const parts = [when, r.email || "", r.site || "", r.model || "?", r.ok ? "OK" : "chyba", r.ms ? Math.round(r.ms / 1000) + " s" : ""];
+        const parts = [when, r.neurons ? "≈ "+r.neurons.toFixed(2)+" neuronů" : "", r.site || "", r.model || "?", r.ok ? "OK" : "chyba", r.ms ? Math.round(r.ms / 1000) + " s" : ""];
         parts.forEach((txt, i) => {
           const s = document.createElement("span");
           s.textContent = txt;
@@ -792,6 +829,12 @@
       if (!res.ok) throw new Error(problem(data));
       const { diffLines } = await import("/diff.js");
       const lines = diffLines(data.before,data.after);
+      let added=0,removed=0;
+      for (const line of lines) {
+        if (line[0]==="+") added++;
+        if (line[0]==="-") removed++;
+      }
+      box.previousElementSibling.textContent="Celý rozdíl v textu · +"+added+" −"+removed;
       box.className = "full-diff";
       box.tabIndex = 0;
       box.replaceChildren();
@@ -850,13 +893,8 @@
       row.appendChild(b);
       const st = document.createElement("span");
       st.className = "diffstat";
-      const a = document.createElement("span");
-      a.className = "add";
-      a.textContent = "+" + (f.added || 0);
-      const r = document.createElement("span");
-      r.className = "rem";
-      r.textContent = " −" + (f.removed || 0);
-      if (typeof f.added === "number") st.append(a, " ", r);
+
+
       if (f.binary) st.append("Příloha");
       if (f.status === "new") st.appendChild(document.createTextNode(" (nový soubor)"));
       if (f.status === "deleted") st.appendChild(document.createTextNode(" (smazat)"));

@@ -24,6 +24,10 @@ Klient musí vidět, co schvaluje. Zveřejnit se smí přesně potvrzená změna
 | Prompt injection v textu, HTML nebo metadatech | Nežádoucí pokyn ovlivní plán AI či přenos dat | Oddělit data od instrukcí a omezit možnosti nástrojů na serveru. Syntetický obsah s protichůdnou instrukcí nesmí rozšířit oprávnění ani změnit pravidla. |
 | Napadená závislost nebo Action | Změna výstupu, publikace jiného obsahu, ztráta přístupových údajů | Minimum závislostí, lockfile, recenze aktualizací, připnutí akcí na SHA a omezení oprávnění. Testy PR bez provozních klíčů, schválení nasazení a nacvičená obnova. |
 
+## Změny ve Fázi 3
+
+[Provozní údaje a doby uchování](LIMITY.md) nyní pokrývají D1. Předchozí popis KV níže je historický. Přístup k obsahu návrhu dál vyžaduje správný web a autora nebo oprávněného správce a platnou verzi. Expirace blokuje čtení i před fyzickým úklidem. Vyhledávání předává modelu jen úryvky spravovaných textů. Počty tokenů a neuronů neobsahují text chatu ani vlastní klíč. Přehled účtu sdílí pouze zbývající odhad, jednotlivé záznamy se filtrují podle oprávnění. Při návratu ke staršímu Workeru počítej s oddělenými daty v KV a D1.
+
 ## Změny ve Fázi 2
 
 Stav k 30. 12. 2026. Následující tabulka auditu zachovává původní zjištění pro srovnání. Postup konfigurace je v [README](../README.md).
