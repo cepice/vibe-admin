@@ -4,8 +4,11 @@
 // upravuje soubory v GitHub repu daného webu. Deploy pak řeší Action v repu.
 
 import { SITES, USERS } from "./config.js";
+import { proposalStore } from "./proposals.js";
 
-const MAX_FILE_BYTES = 200_000;
+const MAX_FILE_BYTES = 512 * 1024;
+const MAX_CONTEXT = 48_000;
+const MAX_CHANGES = 24;
 const MAX_FILES_IN_CONTEXT = 300;
 const MAX_STEPS = 14;
 const HISTORY_LIMIT = 12;
@@ -49,14 +52,14 @@ export default {
 
       if (url.pathname === "/api/models" && request.method === "GET") {
         const health = (await getModelHealth(env)) || { checkedAt: 0, gemini: [], workersAi: [] };
-        return json({ health });
+        return json(catalog(env, health));
       }
 
       if (url.pathname === "/api/models/refresh" && request.method === "POST") {
         const cur = await getModelHealth(env);
-        if (cur && Date.now() - cur.checkedAt < 10 * 60 * 1000) return json({ health: cur, cached: true });
+        if (cur && Date.now() - cur.checkedAt < 10 * 60 * 1000) return json({ ...catalog(env, cur), cached: true });
         const health = await refreshModelHealth(env);
-        return json({ health });
+        return json(catalog(env, health));
       }
 
       if (url.pathname === "/api/chat" && request.method === "POST") {
@@ -124,7 +127,9 @@ export default {
         if (!site || !body || typeof body.sha !== "string" || !/^[0-9a-f]{7,40}$/i.test(body.sha)) {
           return json({ error: "Neplatný požadavek" }, 400);
         }
-        return json(await verifyDeploy(site, body.sha, env));
+        const offset = body.offset ?? 0;
+        if (!Number.isSafeInteger(offset) || offset < 0) return json({ error: "Neplatná stránka ověření." }, 400);
+        return await verifyDeploy(site, body.sha, offset, env);
       }
 
       if (url.pathname === "/api/pages" && request.method === "GET") {
@@ -133,18 +138,25 @@ export default {
         return json(await listPages(site, env));
       }
 
+      if (url.pathname === "/api/proposal" && request.method === "GET") {
+        const site = pickSite(user, url.searchParams.get("site"));
+        if (!site) return json({ error: "Neznámý web" }, 403);
+        const p = await proposalStore(env, site, user.email).active();
+        return json({ proposal: p ? { ...p.view, publishing: p.publishing } : null });
+      }
+
       if (url.pathname === "/api/confirm" && request.method === "POST") {
         const body = await request.json().catch(() => null);
         const site = body && pickSite(user, body.site);
         if (!site || !body || typeof body.id !== "string") return json({ error: "Neplatný požadavek" }, 400);
-        return json(await confirmProposal(site, body.id, user.email, env));
+        return json(await proposalStore(env, site, user.email).confirm(body.id, github(env, site)));
       }
 
       if (url.pathname === "/api/reject" && request.method === "POST") {
         const body = await request.json().catch(() => null);
         const site = body && pickSite(user, body.site);
         if (!site || !body || typeof body.id !== "string") return json({ error: "Neplatný požadavek" }, 400);
-        return json(await rejectProposal(site, body.id, user.email, env));
+        return json(await proposalStore(env, site, user.email).reject(body.id));
       }
 
       if (url.pathname === "/api/usage" && request.method === "GET") {
@@ -244,10 +256,10 @@ const TOOLS = [
   },
   {
     name: "read_file",
-    description: "Přečte obsah souboru z repa.",
+    description: "Čte rozpracovaný obsah. Volitelné startLine a endLine od 1 včetně. Při truncated pokračuj po úsecích.",
     parameters: {
       type: "OBJECT",
-      properties: { path: { type: "STRING" } },
+      properties: { path: { type: "STRING" }, startLine: { type: "INTEGER" }, endLine: { type: "INTEGER" } },
       required: ["path"],
     },
   },
@@ -258,6 +270,15 @@ const TOOLS = [
       type: "OBJECT",
       properties: { path: { type: "STRING" }, oldText: { type: "STRING" }, newText: { type: "STRING" } },
       required: ["path", "oldText", "newText"],
+    },
+  },
+  {
+    name: "replace_many",
+    description: "Nahradí všechny přesné výskyty v HTML webu. Volitelné paths omezí výběr. Vrátí soubory a počty.",
+    parameters: {
+      type: "OBJECT",
+      properties: { oldText: { type: "STRING" }, newText: { type: "STRING" }, paths: { type: "ARRAY", items: { type: "STRING" } } },
+      required: ["oldText", "newText"],
     },
   },
   {
@@ -280,7 +301,7 @@ const TOOLS = [
   },
   {
     name: "save_changes",
-    description: "Uloží všechny dosud provedené změny jako jeden commit do GitHubu (a tím spustí nasazení na web). Zavolej, až jsou hotové VŠECHNY úpravy.",
+    description: "Označí návrh jako dokončený k potvrzení klientem. Zavolej, až jsou hotové VŠECHNY úpravy.",
     parameters: {
       type: "OBJECT",
       properties: { message: { type: "STRING", description: "Stručný popis změny česky, např. 'Změna telefonu na stránce Kontakt'." } },
@@ -298,7 +319,7 @@ Pravidla:
 - Pro drobné úpravy existujícího souboru používej replace_text (přesně opsaný jedinečný oldText a nový newText). Je to spolehlivější než přepisovat celý soubor. write_file použij jen pro nové soubory nebo velké přepisy.
 - write_file vždy zapisuje CELÝ obsah souboru. Zachovej existující strukturu, styl, formátování a českou diakritiku.
 - Změň jen to, co klient chce. Nic jiného neupravuj, nepřepisuj celý web kvůli maličkosti.
-- Pokud se změna týká více stránek (třeba patička, menu, telefon), najdi je přes list_files a uprav všechny.
+- Pokud se změna týká více stránek (třeba patička, menu, telefon), použij replace_many pro stejnou náhradu v HTML. Při výřezu použij jen replace_text. Vždy pracuj s poslední verzí návrhu.
 - Soubory, které uživatel nahrál (obrázky, PDF), jsou přímo v repu – najdeš je přes list_files a můžeš je vložit do HTML (src) nebo vyměnit za jiné.
 - Když je zadání nejasné nebo chybí údaj (např. nový text), klidně se nejdřív zeptej – ale jen pokud to opravdu nejde rozumně odvodit.
 - Až jsou všechny úpravy hotové, zavolej save_changes s krátkým popisem změny. Pak klientovi napiš jednou větou, co se změnilo. Používej jednoduchou češtinu.
@@ -326,124 +347,218 @@ function normalizePrefs(raw) {
   return out;
 }
 
+// Čteme vždy celou původní verzi připnutou ke commitu. Omezený je až výstup pro model.
+function draftFiles(gh, ref, tree) {
+  const index = new Map(tree.map(f => [f.path, f]));
+  const cache = new Map();
+  async function original(path) {
+    const file = index.get(path);
+    if (!file) return null;
+    if (file.type !== "blob" || file.mode !== "100644") throw new Error("Tento typ souboru nelze editovat.");
+    if (file.size > MAX_FILE_BYTES) throw new Error("Soubor je příliš velký pro bezpečnou úpravu.");
+    if (!cache.has(path)) {
+      if (cache.size >= 28) throw new Error("Příliš mnoho souborů. Rozdělte změnu na menší části.");
+      const text = await gh.readFile(path, ref.commitSha).catch(() => {
+        throw new Error("Soubor se nepodařilo bezpečně načíst.");
+      });
+      if (typeof file.size === "number" && new TextEncoder().encode(text).length !== file.size) {
+        throw new Error("Nepodařilo se načíst celý soubor.");
+      }
+      cache.set(path, text);
+    }
+    return cache.get(path);
+  }
+  return { index, original };
+}
+
+function excerpt(text, { startLine = 1, endLine = Number.MAX_SAFE_INTEGER }) {
+  if (!Number.isSafeInteger(startLine) || !Number.isSafeInteger(endLine) || startLine < 1 || endLine < startLine) {
+    throw new Error("Neplatný rozsah řádků.");
+  }
+  const lines = text.split("\n");
+  const part = lines.slice(startLine - 1, endLine).join("\n");
+  return { content: part.slice(0, MAX_CONTEXT), startLine, totalLines: lines.length, truncated: part.length > MAX_CONTEXT || part !== text };
+}
+
+function round(site, draft, previous) {
+  const pending = new Map((previous?.changes || []).map(c => [c.path, c.content]));
+  const counts = new Map();
+  const excerpts = new Set();
+  const errors = [];
+  let saved = "";
+  const files = () => [...new Set([...draft.index.keys(), ...pending.keys()])]
+    .filter(p => pending.has(p) ? pending.get(p) !== null : draft.index.get(p)?.type === "blob");
+
+  async function current(path) {
+    const text = pending.has(path) ? pending.get(path) : await draft.original(path);
+    if (text === null) throw new Error(pending.has(path) ? "Soubor je smazaný." : "Soubor neexistuje.");
+    return text;
+  }
+
+  function stage(path, content) {
+    if (content !== null && new TextEncoder().encode(content).length > MAX_FILE_BYTES) throw new Error("Soubor je příliš velký pro bezpečnou úpravu.");
+    if (!pending.has(path) && pending.size >= MAX_CHANGES) throw new Error("Rozdělte prosím změnu na menší části.");
+    saved = "";
+    pending.set(path, content);
+  }
+
+  async function execute(name, args) {
+    if (name === "list_files") return { files: files().filter(p => p.startsWith(args.pathPrefix || "")) };
+    if (name === "save_changes") {
+      saved = String(args.message || "Úprava webu").slice(0, 120);
+      return { ok: true, note: "Návrh čeká na potvrzení." };
+    }
+    if (name === "replace_text" || name === "replace_many") {
+      const { oldText, newText } = args;
+      if (!oldText || typeof oldText !== "string" || typeof newText !== "string") throw new Error("Neúplná náhrada textu.");
+      const many = name === "replace_many";
+      const available = files().filter(p => managedFile(site, p) && /\.html?$/i.test(p));
+      const paths = many ? (args.paths ?? available) : [safePath(args.path)];
+      if (!Array.isArray(paths) || !paths.length || (many && paths.some(p => !available.includes(p)))) {
+        throw new Error("Vyberte pouze spravované HTML stránky.");
+      }
+      if (paths.length > MAX_CHANGES) throw new Error("Příliš mnoho stránek. Rozdělte úpravu na menší části.");
+      const updates = [];
+      for (const path of new Set(paths)) {
+        const cur = await current(path);
+        const first = cur.indexOf(oldText);
+        if (first < 0) continue;
+        if (!many && cur.indexOf(oldText, first + 1) >= 0) throw new Error("Text se v souboru vyskytuje vícekrát.");
+        const pieces = cur.split(oldText);
+        const count = pieces.length - 1;
+        if (cur.length + count * (newText.length - oldText.length) > MAX_FILE_BYTES) throw new Error("Výsledek je příliš velký.");
+        updates.push({ path, count, content: pieces.join(newText) });
+      }
+      if (!updates.length) throw new Error("Hledaný text se nenašel.");
+      // Zkontrolovat celou dávku před aplikací prvního souboru.
+      if (new Set([...pending.keys(), ...updates.map(u => u.path)]).size > MAX_CHANGES ||
+          updates.some(u => new TextEncoder().encode(u.content).length > MAX_FILE_BYTES)) {
+        throw new Error("Hromadná změna je příliš velká.");
+      }
+      for (const u of updates) {
+        stage(u.path, u.content);
+        counts.set(u.path, (counts.get(u.path) || 0) + u.count);
+      }
+      return { ok: true, count: updates.reduce((n, u) => n + u.count, 0), files: updates.map(({path, count}) => ({path, count})) };
+    }
+    const path = safePath(args.path);
+    if (name === "read_file") {
+      const part = excerpt(await current(path), args);
+      if (part.truncated) excerpts.add(path);
+      else excerpts.delete(path);
+      return { path, ...part };
+    }
+    if (name === "write_file") {
+      if (typeof args.content !== "string") throw new Error("Chybí obsah souboru.");
+      const original = await draft.original(path);
+      if (excerpts.has(path) || original?.length > MAX_CONTEXT || pending.get(path)?.length > MAX_CONTEXT) {
+        throw new Error("Soubor je příliš velký pro celý přepis. Použijte náhradu textu.");
+      }
+      stage(path, args.content);
+    } else if (name === "delete_file") {
+      await current(path);
+      stage(path, null);
+    } else throw new Error("Neznámý nástroj.");
+    counts.delete(path);
+    return { ok: true, path };
+  }
+  return { pending, counts, files, execute, errors, get saved() { return saved; } };
+}
+
 async function chat(site, body, env, email, emit) {
-  const say = typeof emit === "function" ? emit : () => {};
+  const say = emit || (() => {});
   say("Načítám soubory webu…");
+  const store = proposalStore(env, site, email);
+  const previous = await store.active();
+  if (previous?.publishing) throw new Error("Nejprve zopakujte potvrzení pro ověření výsledku uložení.");
   const gh = github(env, site);
   const ref = await gh.head();
-  const tree = await gh.tree(ref.treeSha);
-  const files = tree.filter((e) => e.type === "blob").map((e) => e.path);
-  const textFiles = files.filter((p) => !/\.(png|jpe?g|gif|webp|avif|svg|ico|pdf|woff2?|ttf|mp4|webm|zip|mp3)$/i.test(p));
-  const fileList = textFiles.slice(0, MAX_FILES_IN_CONTEXT).join("\n");
-
-  const pending = new Map(); // path -> string (obsah) | null (smazat)
-  const actions = [];
-  const convo = [];
-  const historyList = Array.isArray(body.history) ? body.history : [];
-  for (const m of historyList.slice(-10)) {
-    if ((m.role === "user" || m.role === "assistant") && typeof m.text === "string" && m.text.trim()) {
-      convo.push({ role: m.role, text: m.text.slice(0, 4000) });
-    }
+  if (previous && (previous.base !== ref.commitSha || previous.repo !== site.repo || previous.branch !== ref.branch)) {
+    throw new Error("Web se mezitím změnil. Před další úpravou zamítněte starý návrh.");
   }
-  convo.push({ role: "user", text: String(body.message).trim().slice(0, 4000) });
-
-  const prefs = normalizePrefs(body.prefs);
-  const system = buildSystemPrompt(site, fileList);
-  let reply = "";
-  let saveMessage = "";
-  let lastModel = "";
-
-  for (let step = 0; step < MAX_STEPS; step++) {
-    say(step === 0 ? "Plánuji úpravu…" : "Přemýšlím, co dál…");
-    const msg = await callModel(env, prefs, system, convo);
-    if (msg.model) lastModel = msg.model;
-    if (msg.text) reply = msg.text;
-    if (!msg.toolCalls.length) break;
-
-    convo.push({ role: "assistant", text: msg.text || "", toolCalls: msg.toolCalls });
-
-    for (const tc of msg.toolCalls) {
-      const { name, args = {} } = tc;
-      let result;
+  const draft = draftFiles(gh, ref, await gh.tree(ref.treeSha));
+  const history = (Array.isArray(body.history) ? body.history : []).slice(-10)
+    .filter(m => ["user","assistant"].includes(m?.role) && typeof m.text === "string" && m.text.trim())
+    .map(m => ({ role: m.role, text: m.text.slice(0, 4000) }));
+  if (previous) history.push({ role: "assistant", text: "Rozpracovaný návrh: " + JSON.stringify(previous.view.files) });
+  history.push({ role: "user", text: body.message.trim().slice(0, 4000) });
+  const chain = await modelChain(env, normalizePrefs(body.prefs));
+  let work, reply, model, finished = false, steps = 0;
+  // Nový poskytovatel začíná jen s uloženým návrhem a historií zpráv.
+  for (const [position, provider] of chain.entries()) {
+    work = round(site, draft, previous);
+    const list = work.files().filter(p => !/\.(png|jpe?g|gif|webp|avif|svg|ico|pdf|woff2?|ttf|mp4|webm|zip|mp3)$/i.test(p));
+    const system = buildSystemPrompt(site, list.slice(0, MAX_FILES_IN_CONTEXT).join("\n"));
+    const convo = [...history];
+    model = provider.model;
+    reply = "";
+    let failed = false;
+    while (steps < MAX_STEPS) {
+      say(steps ? "Přemýšlím, co dál…" : "Plánuji úpravu…");
+      steps++;
+      let msg;
       try {
-        if (name === "list_files") {
-          say("Procházím strukturu webu…");
-          const prefix = String(args.pathPrefix || "");
-          result = { files: files.filter((p) => p.startsWith(prefix)) };
-        } else if (name === "read_file") {
-          say("Čtu " + String(args.path || "soubor") + "…");
-          const path = safePath(args.path);
-          const textContent = await gh.readFile(path, ref.branch, MAX_FILE_BYTES);
-          result = { path, content: textContent };
-        } else if (name === "replace_text") {
-          say("Upravuji " + String(args.path || "soubor") + "…");
-          const path = safePath(args.path);
-          let cur;
-          if (pending.has(path)) {
-            cur = pending.get(path);
-            if (cur === null) throw new Error("Soubor je smazaný: " + path);
-          } else {
-            cur = await gh.readFile(path, ref.branch, MAX_FILE_BYTES);
-          }
-          const oldT = String(args.oldText ?? "");
-          const newT = String(args.newText ?? "");
-          if (!oldT) throw new Error("oldText nesmí být prázdný.");
-          const first = cur.indexOf(oldT);
-          if (first < 0) throw new Error("oldText se v souboru nenašel.");
-          if (cur.indexOf(oldT, first + oldT.length) >= 0) throw new Error("oldText je v souboru vícekrát – zvol delší, jedinečný úsek.");
-          pending.set(path, cur.slice(0, first) + newT + cur.slice(first + oldT.length));
-          actions.push({ type: "write", path });
-          result = { ok: true, path };
-        } else if (name === "write_file") {
-          say("Zapisuji " + String(args.path || "soubor") + "…");
-          const path = safePath(args.path);
-          const content = String(args.content ?? "");
-          if (content.length > MAX_FILE_BYTES * 2) throw new Error("Soubor je příliš velký.");
-          pending.set(path, content);
-          actions.push({ type: "write", path });
-          result = { ok: true, path };
-        } else if (name === "delete_file") {
-          say("Mažu " + String(args.path || "soubor") + "…");
-          const path = safePath(args.path);
-          if (!files.includes(path)) throw new Error("Soubor v repu neexistuje: " + path);
-          pending.set(path, null);
-          actions.push({ type: "delete", path });
-          result = { ok: true, path };
-        } else if (name === "save_changes") {
-          say("Připravuji návrh změny…");
-          if (pending.size === 0) {
-            result = { ok: true, note: "Žádné změny k uložení." };
-          } else {
-            saveMessage = String(args.message || "").slice(0, 200);
-            result = { ok: true, note: "Změny jsou připravené. Klient je musí potvrdit, teprve pak se uloží." };
-          }
-        } else {
-          result = { error: "Neznámý nástroj " + name };
-        }
-      } catch (err) {
-        result = { error: err && err.message ? err.message : String(err) };
+        msg = await callModel(env, provider, system, convo);
+      } catch (e) {
+        await modelFailure(env, provider, e, steps < MAX_STEPS ? chain[position + 1] : null);
+        failed = true;
+        break;
       }
-      convo.push({ role: "tool", id: tc.id, name, result });
+      if (msg.text) reply = msg.text;
+      if (!msg.toolCalls.length) { finished = true; break; }
+      convo.push({ role: "assistant", ...msg });
+      for (const tc of msg.toolCalls) {
+        const { name, args } = tc;
+        say(name === "read_file" ? "Čtu soubor…" : name === "list_files" ? "Procházím web…" : "Připravuji změny…");
+        let result;
+        try {
+          result = await work.execute(name, args);
+        } catch (error) {
+          result = { error: error.message };
+          work.errors.push((args.path ? args.path + " – " : "") + error.message);
+        }
+        convo.push({ role: "tool", id: tc.id, name, result });
+      }
     }
+    if (!failed) break;
+    work = null;
+    if (steps === MAX_STEPS) break;
   }
-
-  // Změny se necommitují rovnou – nejdřív si je klient potvrdí.
+  if (!work) throw new Error("AI je nyní nedostupná. Zkuste to prosím později.");
+  const changes = [];
+  for (const [path, content] of work.pending) {
+    if (content !== await draft.original(path)) changes.push({ path, content, blob: draft.index.get(path)?.sha ?? null });
+  }
   let proposal = null;
-  if (pending.size > 0) {
-    const msgText = (saveMessage || reply || String(body.message).trim()).slice(0, 120) || "Úprava webu";
-    const changes = [];
-    for (const [path, content] of pending) changes.push({ path, content });
-    const view = await summarizeChanges(gh, ref, pending);
-    const id = crypto.randomUUID();
-    await env.ADMIN_KV.put("proposal:" + id, JSON.stringify({ id, site: site.id, email, message: msgText, changes }), { expirationTtl: 3600 });
-    proposal = { id, message: msgText, files: view };
-  }
 
-  if (!reply) {
-    reply = proposal ? "Připravil jsem změnu – potvrď ji prosím tlačítkem níže." : "Nerozuměl jsem zadání, zkus to prosím napsat jinak.";
+  // Stav vždy odvozujeme ze změn. U běžných dotazů zachováme užitečnou odpověď.
+  const claim = /(?:hotovo|(?:změn|uprav|ulož|přeps|nahrad|přid|odstran|nasad|aktualizov|opravi|smaz)(?:il|al|l|en|án|ěn|eno|ěno)|je na webu)/iu;
+  if (claim.test(reply)) reply = "";
+  if (changes.length) {
+    const unchanged = previous && JSON.stringify(changes) === JSON.stringify(previous.changes);
+    if (unchanged && !work.saved && finished && !work.errors.length) {
+      proposal = previous.view;
+      reply = "Návrh zůstal beze změny. " + reply;
+    } else {
+      const incomplete = !finished || !work.saved || !!work.errors.length;
+      const files = await summarizeChanges(draft, changes, work.counts);
+      const id = crypto.randomUUID();
+      const remaining = [...work.errors];
+      if (!finished) remaining.push("Došel počet kroků. Zbytek zadání se nepodařilo ověřit.");
+      else if (!work.saved) remaining.push("AI nedokončila kontrolu zadání.");
+      proposal = { id, files, incomplete, remaining, message: work.saved || "Rozpracovaná úprava" };
+      await store.save(previous, { id, base: ref.commitSha, repo: site.repo, branch: ref.branch, changes, view: proposal });
+    }
+    if (proposal.incomplete) {
+      reply = "Návrh není dokončený. Připraveno: " + proposal.files.map(f => f.path).join(", ") +
+        "\nZbývá dořešit: " + proposal.remaining.join(" ") + "\nNapište prosím, jak pokračovat.";
+    } else if (!unchanged || work.saved) reply = "Návrh je připravený. Web se změní až po potvrzení.";
+  } else {
+    if (previous) await store.reject(previous.id);
+    reply = "Na webu se nic nezměnilo. " + (work.errors.join(" ") ||
+      (work.saved || work.pending.size || !reply ? "Nevznikla žádná změna." : reply));
   }
-
-  return { reply, actions, model: lastModel, committed: false, commitUrl: null, commitSha: null, proposal };
+  return { reply, model, committed: false, actions: [], proposal };
 }
 
 function safePath(p) {
@@ -454,77 +569,62 @@ function safePath(p) {
 
 // ---------- AI provede (vlastní klíč → Gemini → Workers AI) ----------
 
+function configuredModels(env) {
+  const list = (primary, fallback) => [...new Set([primary, ...(fallback || "").split(",")].map(s => s?.trim()).filter(Boolean))];
+  return {
+    gemini: env.GEMINI_API_KEY ? list(env.GEMINI_MODEL, env.GEMINI_FALLBACK).filter(isChatGeminiModel) : [],
+    workersAi: env.AI ? list(env.WORKERS_AI_MODEL, env.WORKERS_AI_FALLBACK) : [],
+  };
+}
+
+function catalog(env, health) {
+  const configured = configuredModels(env);
+  const gemini = (health?.gemini || []).filter(e => env.GEMINI_API_KEY && isChatGeminiModel(e.model));
+  const workersAi = (health?.workersAi || []).filter(e => configured.workersAi.includes(e.model));
+  const models = [...new Set([...configured.gemini, ...gemini.map(e => e.model), ...configured.workersAi])];
+  return { models, health: { checkedAt: health?.checkedAt || 0, gemini, workersAi } };
+}
+
 async function modelChain(env, prefs) {
+  const { models, health } = catalog(env, await getModelHealth(env));
   const chain = [];
-  const seen = new Set();
-  function add(kind, model, extra = {}) {
-    const key = kind + "|" + model + "|" + (extra.apiKey ? "c" : "");
-    if (seen.has(key)) return;
-    seen.add(key);
-    chain.push({ kind, model, ...extra });
-  }
   if (prefs.apiKey && prefs.provider) {
-    if (prefs.provider === "gemini") add("gemini", prefs.customModel || env.GEMINI_MODEL || "gemini-3.5-flash-lite", { apiKey: prefs.apiKey });
-    else if (OPENAI_PROVIDERS[prefs.provider]) add("openai", prefs.customModel || OPENAI_PROVIDERS[prefs.provider].defaultModel, { baseUrl: OPENAI_PROVIDERS[prefs.provider].baseUrl, apiKey: prefs.apiKey });
-  } else if (prefs.model) {
-    if (prefs.model.startsWith("@cf/")) add("workers-ai", prefs.model);
-    else add("gemini", prefs.model);
-  }
-  // Zdravé Gemini modely podle poslední kontroly (lepší modely první).
-  const health = await getModelHealth(env);
-  const now = Date.now();
-  const healthy = (e) => e && (e.status === "ok" || (e.until && e.until <= now));
-  if (health && Array.isArray(health.gemini)) {
-    const ok = health.gemini.filter((e) => healthy(e) && isChatGeminiModel(e.model));
-    const rank = (m) => (m.includes("lite") ? 0 : 1000) + modelVersion(m);
-    ok.sort((a, b) => rank(b.model) - rank(a.model));
-    for (const e of ok) add("gemini", e.model);
-  }
-  const geminiModels = [env.GEMINI_MODEL || "gemini-3.5-flash-lite"]
-    .concat((env.GEMINI_FALLBACK || "").split(","))
-    .map((m) => m.trim())
-    .filter(Boolean);
-  for (const m of geminiModels) add("gemini", m);
-  if (env.AI) {
-    const configured = [env.WORKERS_AI_MODEL || "@cf/openai/gpt-oss-20b"]
-      .concat((env.WORKERS_AI_FALLBACK || "@cf/google/gemma-4-26b-a4b-it,@cf/meta/llama-3.3-70b-instruct-fp8-fast").split(","))
-      .map((m) => m.trim())
-      .filter(Boolean);
-    for (const m of configured) add("workers-ai", m);
-    if (health && Array.isArray(health.workersAi)) {
-      for (const e of health.workersAi) if (healthy(e)) add("workers-ai", e.model);
+    const custom = OPENAI_PROVIDERS[prefs.provider];
+    if (prefs.provider === "gemini") {
+      const model = prefs.customModel || env.GEMINI_MODEL;
+      if (model && !isRetired(model)) chain.push({ kind: "gemini", model, apiKey: prefs.apiKey });
+    } else if (custom?.baseUrl) {
+      chain.push({ kind: "openai", model: prefs.customModel || custom.defaultModel, baseUrl: custom.baseUrl, apiKey: prefs.apiKey });
     }
+  }
+  const healthRows = [...health.gemini, ...health.workersAi];
+  const rank = m => (m.includes("lite") ? 0 : 1000) + modelVersion(m);
+  const healthy = health.gemini.filter(e => e.status === "ok").map(e => e.model).sort((a,b) => rank(b) - rank(a));
+  for (const model of new Set([prefs.apiKey ? "" : prefs.model, ...healthy, ...models])) {
+    if (!models.includes(model) || healthRows.some(e => e.model === model && e.until > Date.now())) continue;
+    chain.push({ kind: model.startsWith("@cf/") ? "workers-ai" : "gemini", model });
   }
   return chain;
 }
 
-async function callModel(env, prefs, system, convo) {
-  let lastErr = "";
-  for (const p of await modelChain(env, prefs)) {
-    try {
-      if (p.kind === "gemini") { const r = await geminiCall(env, p.model, system, convo, p.apiKey); r.model = p.model; return r; }
-      if (p.kind === "openai") { const r = await openAiCall(p.baseUrl, p.apiKey, p.model, system, convo); r.model = p.model; return r; }
-      { const r = await workersAiCall(env, p.model, system, convo); r.model = p.model; return r; }
-    } catch (e) {
-      const emsg = e && e.message ? e.message : String(e);
-      lastErr = p.model + ": " + emsg;
-      if (p.kind === "gemini") {
-        const code = (emsg.match(/^(\d{3})/) || [])[1];
-        if (code === "429") {
-          const perDay = /per day/i.test(emsg);
-          await markModelDown(env, p.model, "quota", perDay ? 6 * 3600 * 1000 : 90 * 1000);
-        } else if (code && Number(code) >= 500) {
-          await markModelDown(env, p.model, "busy", 15 * 60 * 1000);
-        } else if (code === "404" || code === "403") {
-          await markModelDown(env, p.model, "unavailable", 24 * 3600 * 1000);
-        }
-      } else if (p.kind === "workers-ai") {
-        await markModelDown(env, p.model, "error", 15 * 60 * 1000);
-      }
-    }
-  }
-  console.error("AI error: " + lastErr);
-  throw new Error("AI je teď vytížená nebo vyčerpala dnešní limit. Zkus to prosím za chvíli.");
+function callModel(env, p, system, convo) {
+  if (p.kind === "gemini") return geminiCall(env, p.model, system, convo, p.apiKey);
+  if (p.kind === "openai") return openAiCall(p.baseUrl, p.apiKey, p.model, system, convo);
+  return workersAiCall(env, p.model, system, convo);
+}
+
+async function modelFailure(env, p, error, next) {
+  const message = String(error.message || "");
+  const status = error.status || message.match(/^(\d{3})\b/)?.[1];
+  const reason = status ? "HTTP " + status : error.name === "TimeoutError" ? "časový limit" : "chyba volání nebo formátu";
+  console.warn("Kolo AI ukončeno", {
+    provider: p.kind, model: p.apiKey ? "vlastní" : p.model, reason,
+    next: next?.apiKey ? "vlastní" : next?.model || null,
+  });
+  if (p.apiKey) return;
+  if (Number(status) === 429) await markModelDown(env, p.model, "quota", /per day/i.test(message) ? 6*3600000 : 90000);
+  else if ([403, 404].includes(Number(status))) await markModelDown(env, p.model, "unavailable", 86400000);
+  else await markModelDown(env, p.model, "error", 15*60000);
 }
 
 // Neutrální konverzace (convo) → formát Gemini contents
@@ -534,6 +634,7 @@ function toGeminiContents(convo) {
     if (m.role === "user") {
       out.push({ role: "user", parts: [{ text: m.text }] });
     } else if (m.role === "assistant") {
+      if (m.parts) { out.push({ role: "model", parts: m.parts }); continue; }
       const parts = [];
       if (m.text) parts.push({ text: m.text });
       for (const tc of m.toolCalls || []) parts.push({ functionCall: { name: tc.name, args: tc.args || {} } });
@@ -577,14 +678,14 @@ async function geminiCall(env, model, system, convo, apiKey) {
     const data = await res.json().catch(() => ({}));
     if (res.ok) {
       const parts = data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts;
-      if (!parts) throw new Error("AI nevrátila odpověď.");
+      if (!parts || data.candidates[0].finishReason === "MAX_TOKENS") throw new Error("Neúplná odpověď AI.");
       const text = parts.filter((p) => p.text && !p.thought).map((p) => p.text).join("").trim();
       const toolCalls = parts.filter((p) => p.functionCall).map((p) => ({
         id: "g-" + crypto.randomUUID(),
         name: p.functionCall.name,
         args: p.functionCall.args || {},
       }));
-      return { text, toolCalls };
+      return { text, toolCalls, parts };
     }
     lastErr = res.status + ": " + (data && data.error && data.error.message ? data.error.message : "Gemini API chyba");
     if (res.status === 429 || res.status < 500) break; // limit/chyba klienta → další model
@@ -635,19 +736,25 @@ function openAiTools() {
 }
 
 function parseOpenAiMessage(data) {
-  const msg = data && data.choices && data.choices[0] && data.choices[0].message;
-  if (!msg) throw new Error("AI nevrátila odpověď.");
-  const toolCalls = (msg.tool_calls || []).map((tc) => {
-    let args = {};
-    const raw = tc.function && tc.function.arguments;
-    if (typeof raw === "string") {
-      try { args = JSON.parse(raw); } catch (e) { args = {}; }
-    } else if (raw && typeof raw === "object") {
-      args = raw;
-    }
-    return { id: tc.id || "o-" + crypto.randomUUID(), name: tc.function && tc.function.name, args };
+  const choice = data?.choices?.[0];
+  const msg = choice?.message;
+  if (!msg || choice.finish_reason === "length") throw new Error("Neúplná odpověď AI.");
+  const text = typeof msg.content === "string" ? msg.content.trim() : "";
+  const toolCalls = (msg.tool_calls || []).map(tc => {
+    const fn = tc.function;
+    const args = typeof fn?.arguments === "string" ? JSON.parse(fn.arguments) : fn?.arguments;
+    if (!fn?.name || !args || typeof args !== "object" || Array.isArray(args)) throw new Error("Neplatné volání nástroje.");
+    return { id: tc.id || "o-" + crypto.randomUUID(), name: fn.name, args };
   });
-  return { text: typeof msg.content === "string" ? msg.content.trim() : "", toolCalls };
+  if (!text && !toolCalls.length) throw new Error("AI nevrátila odpověď.");
+  return { text, toolCalls };
+}
+
+// Rozhraní bindingu může vrátit Chat Completions nebo nativní odpověď s nástroji.
+function parseWorkersAi(data) {
+  if (data?.choices) return parseOpenAiMessage(data);
+  const calls = data?.tool_calls?.map(tc => tc.function ? tc : { id: tc.id, function: tc });
+  return parseOpenAiMessage({ choices: [{ message: { content: data?.response, tool_calls: calls } }] });
 }
 
 async function openAiCall(baseUrl, apiKey, model, system, convo) {
@@ -665,7 +772,7 @@ async function openAiCall(baseUrl, apiKey, model, system, convo) {
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     const err = data && data.error && data.error.message ? data.error.message : "HTTP " + res.status;
-    throw new Error(String(err).slice(0, 200));
+    throw Object.assign(new Error(String(err).slice(0, 200)), { status: res.status });
   }
   return parseOpenAiMessage(data);
 }
@@ -676,7 +783,7 @@ async function workersAiCall(env, model, system, convo) {
     tools: openAiTools(),
     max_tokens: 8192,
   });
-  return parseOpenAiMessage(res);
+  return parseWorkersAi(res);
 }
 
 // ---------- Nahrávání souborů (obrázky, PDF…) ----------
@@ -762,42 +869,64 @@ async function createBackup(site, label, env) {
   return { ok: true, tag: { name: tag.name, sha: head.commitSha, date: now.toISOString() } };
 }
 
-async function verifyDeploy(site, sha, env) {
+// Jeden dotaz na Actions, bez čekací smyčky. Obsah ověřujeme po malých dávkách.
+async function verifyDeploy(site, sha, offset, env) {
   const gh = github(env, site);
-  try { sha = await gh.resolveSha(sha); } catch (e) {}
-  const deadline = Date.now() + 75000;
-  let run = null;
-  while (Date.now() < deadline) {
-    try { run = await gh.runForCommit(sha); } catch (e) { run = null; }
-    if (run && run.status === "completed") break;
-    await new Promise((resolve) => setTimeout(resolve, 3000));
-  }
-  const deployed = !!(run && run.status === "completed" && run.conclusion === "success");
-  let liveStatus = 0;
-  let liveError = "";
-  const missing = [];
+  let run;
   try {
-    const u = new URL(site.url);
-    u.searchParams.set("_kontrola", String(Date.now()));
-    const res = await fetch(u.toString(), { redirect: "follow", signal: AbortSignal.timeout(20000) });
-    liveStatus = res.status;
-    const html = await res.text();
-    for (const t of site.checkTexts || []) {
-      if (!html.includes(t)) missing.push(t);
+    if (sha.length !== 40) sha = await gh.resolveSha(sha);
+    run = await gh.runForCommit(sha);
+  } catch (error) {
+    if (error.status === 403) {
+      return json({ error: "GitHub odmítl přístup. Správce musí ověřit oprávnění Actions: read a dostupnou kvótu." }, 403);
     }
-  } catch (e) {
-    liveError = e && e.message ? e.message : String(e);
+    return json({ error: "Stav nasazení se nepodařilo načíst. Správce musí ověřit přístup k repozitáři." }, 502);
   }
-  const ok = deployed && liveStatus >= 200 && liveStatus < 300 && missing.length === 0;
-  return {
-    ok,
-    deployed,
-    runStatus: run ? run.status : null,
-    runConclusion: run ? run.conclusion : null,
-    liveStatus,
-    missing,
-    liveError,
-  };
+  if (run?.status !== "completed") return json({ ok: false, pending: true, runStatus: run?.status });
+  if (run.conclusion !== "success") return json({ ok: false, deployed: false, runConclusion: run.conclusion });
+
+  try {
+    const { changes, more } = await gh.getCommitDetails(sha);
+    if (more || !changes.length || offset >= changes.length) {
+      return json({ ok: false, deployed: true, error: "Nelze ověřit úplný seznam změn." });
+    }
+    const live = async path => {
+      const url = new URL(site.url.endsWith("/") ? site.url : site.url + "/");
+      url.pathname += path.split("/").map(encodeURIComponent).join("/");
+      url.searchParams.set("_kontrola", String(Date.now()));
+      return fetch(url.href, { signal: AbortSignal.timeout(6000), redirect: "follow" });
+    };
+    if (offset === 0 && site.checkTexts?.length) {
+      const home = await live("");
+      const html = await home.text();
+      const missing = site.checkTexts.filter(text => !html.includes(text));
+      if (!home.ok || missing.length) return json({ ok: false, deployed: true, liveStatus: home.status, missing });
+    }
+    const batch = changes.slice(offset, offset + 3);
+    for (const { filename, status } of batch) {
+      const path = safePath(filename);
+      if (path !== filename) throw new Error();
+      const res = await live(path);
+      let matches = false;
+      if (status === "removed") {
+        matches = [404, 410].includes(res.status);
+        await res.body?.cancel();
+      } else if (res.ok) {
+        const expected = await gh.rawFetch(path, sha);
+        // U statického webu ověříme i nový text porovnáním celého nasazeného souboru.
+        if (!expected) throw new Error();
+        const digest = async response => new Uint8Array(await crypto.subtle.digest("SHA-256", await response.arrayBuffer()));
+        const [a, b] = await Promise.all([digest(res), digest(expected)]);
+        matches = a.every((byte, i) => byte === b[i]);
+      }
+      if (!matches) return json({ ok: false, deployed: true, path, liveStatus: res.status, error: "Změněný obsah zatím neodpovídá uložené verzi." });
+    }
+    const next = offset + batch.length;
+    return json({ ok: next === changes.length, deployed: true, checked: next, total: changes.length,
+      next: next < changes.length ? next : null });
+  } catch {
+    return json({ ok: false, deployed: true, error: "Živou podobu změny se nepodařilo ověřit." });
+  }
 }
 
 // ---------- Historie změn a návrat ----------
@@ -818,16 +947,35 @@ async function listHistory(site, env) {
   return { commits: detailed };
 }
 
+function managedFile(site, path) {
+  const parts = path.split("/");
+  if (parts.some(p => !p || p.startsWith(".") || /[\\:]/.test(p))) return false;
+  // V kořeni mohou ležet i nástroje pro vývoj. Kromě HTML obnovujeme jen vyjmenované soubory.
+  if (parts.length === 1 && !/\.html?$/i.test(path) && !site.webFiles?.includes(path)) return false;
+  const dirs = site.webDirs || ["", site.uploadDir || "assets", "css", "js", "images"];
+  return dirs.some(d => d ? path.startsWith(d + "/") : parts.length === 1)
+    && /\.(html?|css|js|mjs|png|jpe?g|avif|gif|webp|ico|pdf|woff2?|ttf|svg)$/i.test(path);
+}
+
 async function revertTo(site, sha, env) {
   if (!/^[0-9a-f]{7,40}$/i.test(sha)) throw new Error("Neplatný SHA.");
   const gh = github(env, site);
   const head = await gh.head();
   const target = await gh.getGitCommit(sha);
-  if (target.treeSha === head.treeSha) return { ok: true, already: true };
-  const when = (target.date || "").slice(0, 10);
-  const message = ("Vrácení webu do stavu " + when + " (" + target.shortSha + ")").slice(0, 200);
-  const commit = await gh.commitTree(head, target.treeSha, message);
-  return { ok: true, commitUrl: commit.html_url, message, sha: commit.sha };
+  const [before, after] = await Promise.all([gh.tree(head.treeSha), gh.tree(target.treeSha)]);
+  const index = tree => new Map(tree.map(f => [f.path, f]));
+  const current = index(before), old = index(after);
+  const entries = [];
+  for (const path of new Set([...current.keys(), ...old.keys()])) {
+    if (!managedFile(site, path)) continue;
+    const a = current.get(path), b = old.get(path);
+    if ([a, b].some(f => f && (f.type !== "blob" || f.mode !== "100644"))) continue;
+    if (a?.sha !== b?.sha) entries.push({ path, type: "blob", mode: "100644", sha: b?.sha ?? null });
+  }
+  if (!entries.length) return { ok: true, already: true };
+  const message = "Vrácení souborů webu k verzi " + target.shortSha;
+  const commit = await gh.commitEntries(head, entries, message);
+  return { ok: true, message, sha: commit.sha, commitUrl: commit.html_url };
 }
 
 // ---------- KV: rate limit, logy použití, návrhy změn ----------
@@ -887,7 +1035,11 @@ function etaFor(usage, siteId) {
 
 const HEALTH_KEY = "ai:health";
 
+function isRetired(id) {
+  return /(?:^|\/)gemini-3\.1-flash-lite-preview$/i.test(id);
+}
 function isChatGeminiModel(id) {
+  if (isRetired(id)) return false;
   if (!/^gemini-[\d.]+/.test(id)) return false;
   if (/image|tts|audio|live|robotics|computer|omni|embedding|native|thinking|exp/i.test(id)) return false;
   return /-(flash|flash-lite|pro)(-|$)/.test(id);
@@ -933,15 +1085,14 @@ async function probeWorkersAi(env, model) {
   const t0 = Date.now();
   try {
     const r = await env.AI.run(model, { messages: [{ role: "user", content: "Odpověz jen: ok" }], max_tokens: 8 });
-    if (r && r.choices) return { status: "ok", ms: Date.now() - t0 };
-    return { status: "error", ms: Date.now() - t0 };
+    parseWorkersAi(r);
+    return { status: "ok", ms: Date.now() - t0 };
   } catch (e) { return { status: "error", ms: Date.now() - t0 }; }
 }
 async function refreshModelHealth(env) {
   const listed = await listGeminiModels(env);
-  const preferred = [env.GEMINI_MODEL || "gemini-3.5-flash-lite"]
-    .concat((env.GEMINI_FALLBACK || "").split(","))
-    .map((m) => m.trim()).filter(Boolean);
+  const { gemini: preferred, workersAi: aiModels } = configuredModels(env);
+
   const auto = listed.filter(isChatGeminiModel).sort((a, b) => modelVersion(b) - modelVersion(a) || a.localeCompare(b));
   const models = [];
   for (const m of [...auto.slice(0, 4), ...preferred]) {
@@ -949,7 +1100,8 @@ async function refreshModelHealth(env) {
     if (models.length >= 7) break;
   }
   const gemini = await Promise.all(models.map(async (m) => ({ model: m, ...(await probeGemini(env, m)) })));
-  const aiModels = [...new Set([env.WORKERS_AI_MODEL || "@cf/openai/gpt-oss-20b"].concat((env.WORKERS_AI_FALLBACK || "@cf/google/gemma-4-26b-a4b-it,@cf/meta/llama-3.3-70b-instruct-fp8-fast").split(",")).map((s) => s.trim()).filter(Boolean))];
+
+
   const workersAi = await Promise.all(aiModels.map(async (m) => ({ model: m, ...(await probeWorkersAi(env, m)) })));
   const health = { checkedAt: Date.now(), gemini, workersAi };
   await env.ADMIN_KV.put(HEALTH_KEY, JSON.stringify(health), { expirationTtl: 7 * 86400 });
@@ -982,11 +1134,12 @@ async function markModelDown(env, model, status, msDuration) {
 
 // ---------- Návrhy změn (potvrzení před uložením) ----------
 
-async function summarizeChanges(gh, ref, pending) {
+async function summarizeChanges(draft, changes, counts) {
   const out = [];
-  for (const [path, content] of pending) {
-    let oldText = null;
-    try { oldText = await gh.readFile(path, ref.branch, MAX_FILE_BYTES); } catch (e) { oldText = null; }
+  for (const { path, content } of changes) {
+    const oldText = await draft.original(path);
+    const count = counts.get(path);
+
     if (content === null) {
       const lines = oldText ? oldText.split("\n").length : 0;
       out.push({ path, status: "deleted", added: 0, removed: lines, preview: [] });
@@ -994,10 +1147,10 @@ async function summarizeChanges(gh, ref, pending) {
     }
     if (oldText === null) {
       const lines = content.split("\n");
-      out.push({ path, status: "new", added: lines.length, removed: 0, preview: lines.slice(0, 8).map((l) => "+ " + l.slice(0, 160)) });
+      out.push({ path, count, status: "new", added: lines.length, removed: 0, preview: lines.slice(0, 8).map((l) => "+ " + l.slice(0, 160)) });
       continue;
     }
-    out.push({ path, status: "changed", ...simpleDiff(oldText, content) });
+    out.push({ path, count, status: "changed", ...simpleDiff(oldText, content) });
   }
   return out;
 }
@@ -1043,27 +1196,7 @@ function simpleDiff(oldText, newText) {
   };
 }
 
-async function confirmProposal(site, id, email, env) {
-  const key = "proposal:" + id;
-  const p = await env.ADMIN_KV.get(key, "json");
-  if (!p || p.site !== site.id || p.email !== email) throw new Error("Návrh změny už není k dispozici (vypršel nebo byl vyřízen).");
-  const gh = github(env, site);
-  const ref = await gh.head();
-  const pending = new Map();
-  for (const c of p.changes || []) pending.set(c.path, c.content === undefined ? null : c.content);
-  const commit = await gh.commit(ref, pending, p.message || "Úprava webu");
-  await env.ADMIN_KV.delete(key);
-  return { ok: true, committed: true, commitUrl: commit.html_url, commitSha: commit.sha, message: p.message || "Úprava webu" };
-}
 
-async function rejectProposal(site, id, email, env) {
-  const key = "proposal:" + id;
-  try {
-    const p = await env.ADMIN_KV.get(key, "json");
-    if (p && p.site === site.id && p.email === email) await env.ADMIN_KV.delete(key);
-  } catch (e) {}
-  return { ok: true };
-}
 
 // ---------- Náhled webu (stejná doména, soubory z repa) ----------
 
@@ -1132,24 +1265,28 @@ function github(env, site) {
     const res = await fetch(url, { ...init, headers: { ...headers, ...(init.headers || {}) } });
     if (!res.ok) {
       const text = await res.text().catch(() => "");
-      throw new Error("GitHub " + res.status + ": " + text.slice(0, 200));
+      throw Object.assign(new Error("GitHub " + res.status + ": " + text.slice(0, 200)), { status: res.status });
     }
     return res;
   }
 
-  async function makeCommit(treeSha, parentSha, message) {
+  async function makeCommit(treeSha, parentSha, message, publish = true) {
     const commitRes = await call(`${api}/git/commits`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ message, tree: treeSha, parents: [parentSha] }),
     });
     const newCommit = await commitRes.json();
+    if (publish) await advance(newCommit.sha);
+    return { sha: newCommit.sha, html_url: newCommit.html_url };
+  }
+
+  async function advance(sha) {
     await call(`${api}/git/refs/heads/${encodeURIComponent(branch)}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ sha: newCommit.sha }),
+      body: JSON.stringify({ sha, force: false }),
     });
-    return { sha: newCommit.sha, html_url: newCommit.html_url };
   }
 
   return {
@@ -1164,48 +1301,44 @@ function github(env, site) {
     async tree(treeSha) {
       const res = await call(`${api}/git/trees/${treeSha}?recursive=1`);
       const data = await res.json();
-      return data.tree || [];
+      if (data.truncated || !Array.isArray(data.tree)) throw new Error("Seznam souborů není úplný. Úprava byla zastavena.");
+      return data.tree;
     },
-    async readFile(path, refBranch, maxBytes) {
+    async readFile(path, refBranch) {
       const encoded = path.split("/").map(encodeURIComponent).join("/");
       const res = await call(`${api}/contents/${encoded}?ref=${encodeURIComponent(refBranch)}`, {
         headers: { Accept: "application/vnd.github.raw+json" },
       });
-      const text = await res.text();
-      return text.slice(0, maxBytes);
+      const bytes = await res.arrayBuffer();
+      if (bytes.byteLength > MAX_FILE_BYTES) throw new Error("Soubor je příliš velký pro bezpečnou úpravu.");
+      // Zachovat i případný úvodní BOM. Neplatné UTF-8 nesmíme potichu přepsat.
+      return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
     },
-    async rawFetch(path) {
+    async rawFetch(path, ref = branch) {
       const encoded = path.split("/").map(encodeURIComponent).join("/");
-      const res = await fetch(`${api}/contents/${encoded}?ref=${encodeURIComponent(branch)}`, {
+      const res = await fetch(`${api}/contents/${encoded}?ref=${encodeURIComponent(ref)}`, {
         headers: { ...headers, Accept: "application/vnd.github.raw+json" },
       });
       if (res.status === 404) return null;
       if (!res.ok) throw new Error("GitHub " + res.status);
       return res;
     },
-    async commit(ref, pending, message) {
-      const treeEntries = [];
-      for (const [path, content] of pending) {
-        if (content === null) {
-          treeEntries.push({ path, mode: "100644", type: "blob", sha: null });
-        } else {
-          const blobRes = await call(`${api}/git/blobs`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ content: toBase64(content), encoding: "base64" }),
-          });
-          const blob = await blobRes.json();
-          treeEntries.push({ path, mode: "100644", type: "blob", sha: blob.sha });
-        }
-      }
-      const treeRes = await call(`${api}/git/trees`, {
+    advance,
+    async prepare(ref, changes, message) {
+      const entries = changes.map(({ path, content }) => ({
+        path, type: "blob", mode: "100644", ...(content === null ? { sha: null } : { content }),
+      }));
+      return (await this.commitEntries(ref, entries, message, false)).sha;
+    },
+    async commitEntries(ref, tree, message, publish = true) {
+      const res = await call(api + "/git/trees", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ base_tree: ref.treeSha, tree: treeEntries }),
+        body: JSON.stringify({ base_tree: ref.treeSha, tree }),
       });
-      const newTree = await treeRes.json();
-      return await makeCommit(newTree.sha, ref.commitSha, message);
+      return makeCommit((await res.json()).sha, ref.commitSha, message, publish);
     },
+
     async listCommits(limit) {
       const res = await call(`${api}/commits?sha=${encodeURIComponent(branch)}&per_page=${limit}`);
       const data = await res.json();
@@ -1219,7 +1352,7 @@ function github(env, site) {
     async getCommitDetails(sha) {
       const res = await call(`${api}/commits/${sha}`);
       const d = await res.json();
-      return { files: (d.files || []).map((f) => f.filename) };
+      return { files: (d.files || []).map(f => f.filename), changes: d.files || [], more: res.headers.get("link")?.includes('rel="next"') };
     },
     async getGitCommit(sha) {
       const res = await call(`${api}/git/commits/${sha}`);
@@ -1232,9 +1365,8 @@ function github(env, site) {
         message: d.message || "",
       };
     },
-    async commitTree(head, treeSha, message) {
-      return await makeCommit(treeSha, head.commitSha, message);
-    },
+
+
     async commitBinary(ref, entries, message) {
       const treeEntries = [];
       for (const e of entries) {
@@ -1285,23 +1417,20 @@ function github(env, site) {
       return { name: String(d.ref || "refs/tags/" + name).replace("refs/tags/", ""), sha: d.object && d.object.sha ? d.object.sha : sha };
     },
     async runForCommit(sha) {
-      const res = await call(`${api}/actions/runs?head_sha=${sha}&per_page=1`);
-      const d = await res.json();
-      const runs = d.workflow_runs || [];
-      if (!runs.length) return null;
-      return { status: runs[0].status, conclusion: runs[0].conclusion, htmlUrl: runs[0].html_url };
+      const query = new URLSearchParams({ head_sha: sha, branch, event: "push", per_page: "100" });
+      const res = await call(api + "/actions/runs?" + query, { signal: AbortSignal.timeout(6000) });
+      const data = await res.json();
+      const names = site.workflow ? [site.workflow] : ["deploy-ftp.yml", "deploy-cf.yml"];
+      const runs = (data.workflow_runs || []).filter(r => r.head_sha === sha && r.head_branch === branch &&
+        r.event === "push" && names.some(name => r.path?.split("@")[0] === ".github/workflows/" + name));
+      runs.sort((a, b) => b.id - a.id || b.run_attempt - a.run_attempt);
+      return runs[0] || null;
+
     },
   };
 }
 
-function toBase64(str) {
-  const bytes = new TextEncoder().encode(str);
-  let binary = "";
-  for (let i = 0; i < bytes.length; i += 0x8000) {
-    binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-  }
-  return btoa(binary);
-}
+
 
 function json(data, status = 200) {
   return new Response(JSON.stringify(data), {

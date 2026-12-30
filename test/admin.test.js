@@ -91,7 +91,8 @@ function setup(t, files = { [page]: "Praha" }) {
     }
     if (path === "git/commits") return json({ sha: next, html_url: "https://example.invalid/commit" });
     if (path.startsWith("git/refs/")) {
-      if (state.race) return json({}, 422);
+      if (state.denied) return json({}, 403);
+      if (state.race) { state.head = past; return json({}, 422); }
       state.head = next;
       state.commits++;
       return json({});
@@ -350,4 +351,172 @@ test("1.7 server opraví nepravdivé hlášení i při shodném obsahu", async t
     assert.ok(!r.proposal);
     assert.match(r.reply, /žádn.*změn|nic.*nezměn/i);
   }
+});
+
+test("1.2 neúplný strom zastaví návrh i návrat", async t => {
+  const s = setup(t);
+  s.truncated = true;
+  const r = await s.chat(tools(replace(), save), text("Hotovo"));
+  assert.ok(r.error);
+  assert.ok((await s.api("revert", { sha: past })).error);
+});
+
+test("1.2 rozpracované smazání je vidět při opakovaném čtení", async t => {
+  const s = setup(t);
+  await s.propose(remove);
+  await s.chat(tools(read()), text("Co dál?"));
+  assert.match(s.ai.at(-1).messages.at(-1).content, /smazan/);
+});
+
+test("1.3 i předčasné ukončení bez save_changes zůstane rozpracované", async t => {
+  const s = setup(t);
+  const { proposal } = await s.chat(tools(replace()), text("Mám pokračovat?"));
+  assert.ok(proposal.incomplete);
+});
+
+test("1.1 přepis existujícího velkého souboru výřezem je zakázán", async t => {
+  const s = setup(t, { [page]: "x".repeat(300000) });
+  const result = await s.chat(tools(write("krátký úryvek"), save), text("Hotovo."));
+  assert.ok(!result.proposal);
+});
+
+test("1.2 různí uživatelé mají nezávislé návrhy, druhý nesmí přepsat první", async t => {
+  const s = setup(t);
+  USERS.druhy = ["demo"];
+  t.after(() => delete USERS.druhy);
+  const a = await s.propose(replace());
+  s.env.AI.run = async (_, { messages }) => messages.at(-1).role === "tool" ? text("Hotovo.") : tools(write("Zlín"), save);
+  const { proposal:b } = await s.api("chat", { message:"Změň město" }, "druhy");
+  assert.ok((await s.confirm(a)).committed);
+  assert.ok((await s.api("confirm", { id:b.id }, "druhy")).error);
+  assert.equal(s.commits, 1);
+});
+
+test("výřez menšího souboru také nesmí posloužit jako celý přepis", async t => {
+  const s = setup(t, { [page]:"Praha\nOtevírací doba" });
+  const result = await s.chat(tools(read({endLine:1})), tools(write("Brno"),save), text("Hotovo"));
+  assert.ok(!result.proposal);
+});
+
+test("ani starší připravený návrh nesmí jít potvrdit po neúspěšném upřesnění", async t => {
+  const s = setup(t);
+  const old = await s.propose(replace());
+  const r = await s.chat(tools(replace("neexistuje", "Písek")), text("Hotovo"));
+  assert.ok(r.proposal.incomplete);
+  assert.match(r.reply,/nenašel/);
+  assert.ok((await s.confirm(old)).error);
+});
+
+test("bez návrhu se klientovi neukáže smyšlené potvrzení", async t => {
+  const s = setup(t);
+  const r = await s.chat(text("Telefon jsem upravil."));
+  assert.doesNotMatch(r.reply, /jsem upravil/);
+});
+
+test("při každém přepnutí log obsahuje cíl a bezpečný důvod", async t => {
+  const s = setup(t);
+  await s.chat(new Error("citlivý výpis"),text("Dotaz"));
+  assert.ok(s.log.some(line => line.includes(models[0]) && line.includes(models[1])));
+  assert.ok(s.log.every(line=>!line.includes("citlivý výpis")));
+});
+
+test("po chybě oprávnění při posunu větve je návrh dál možné zamítnout", async t => {
+  const s = setup(t);
+  s.denied = true;
+  const p = await s.propose(replace());
+  assert.ok((await s.confirm(p)).error);
+  assert.ok((await s.api("reject", { id:p.id })).ok);
+});
+
+test("návrat nepřepíše kořenové soubory vývojových nástrojů", async t => {
+  const s = setup(t, { "eslint.config.js":"konfigurace", "vite.config.js":"nastavení", "index.html":"dnes" });
+  s.past = { "index.html":"dříve" };
+  await s.api("revert", {sha:past});
+  assert.deepEqual(s.tree.map(f=>f.path),["index.html"]);
+});
+
+test("vypršení platnosti zabrání zápisu a jiný uživatel nemůže potvrdit", async t => {
+  const s = setup(t);
+  USERS.druhy = ["demo"];
+  t.after(() => delete USERS.druhy);
+  const p = await s.propose(replace());
+  assert.ok((await s.api("confirm",{id:p.id},"druhy")).error);
+  const later = Date.now()+3601000;
+  t.mock.method(Date, "now", ()=>later);
+  assert.ok((await s.confirm(p)).error);
+  assert.equal(s.commits,0);
+});
+
+test("1.6 více stránek vyžaduje ověření každého souboru včetně nového textu", async t => {
+  const s = deployment(t);
+  s.changes = [1,2,3,4].map(i=>({filename:i+".html",status:"modified"}));
+  for (const {filename} of s.changes) s.live["/"+filename] = s.files[filename] = filename;
+  const first = await s.verify();
+  assert.equal(first.next,3);
+  assert.equal(first.ok,false);
+  s.live["/4.html"] = "stará verze";
+  const last = await s.api("verify",{sha:base,offset:first.next});
+  assert.equal(last.ok,false);
+  assert.equal(last.path,"4.html");
+});
+
+test("vrácení předchozího Workeru nesmí zpřístupnit nový formát návrhu", async t => {
+  const s = setup(t);
+  const p = await s.propose(replace());
+  assert.ok(!s.kv.has("proposal:" + p.id));
+});
+
+test("1.2 kontrola SHA blobu zastaví zápis i při nesouladu stromu se stejnou hlavou", async t => {
+  const s = setup(t);
+  const p = await s.propose(replace());
+  s.blobs[page] = past;
+  assert.ok((await s.confirm(p)).error);
+  assert.equal(s.commits, 0);
+});
+
+test("1.4 odpovědi na souběžné nástroje Gemini jsou spolu ve správném pořadí", async t => {
+  const s = setup(t);
+  s.env.GEMINI_API_KEY = "mock";
+  const parts = [
+    { functionCall:{ name:"read_file", args:{path:page} }, thoughtSignature:"syntetický" },
+    { functionCall:{ name:"list_files", args:{} } },
+  ];
+  s.google.push(parts, [{text:"Praha"}]);
+  await s.chat();
+  const contents = s.requests.filter(r => r.body.contents).at(-1).body.contents;
+  assert.deepEqual(contents.at(-2).parts,parts);
+  assert.deepEqual(contents.at(-1).parts.map(p=>p.functionResponse.name),["read_file","list_files"]);
+});
+
+for (const model of models) {
+  test("1.5 " + model + " – cyklus nástroje, text a chyba", async t => {
+    const s = setup(t);
+    s.env.WORKERS_AI_MODEL = model;
+    s.env.WORKERS_AI_FALLBACK = "";
+    const nativeModel = model === models[2];
+    const r = await s.chat(nativeModel ? native : tools(read()), nativeModel ? {response:"Praha"} : text("Praha"));
+    assert.match(r.reply,/Praha/);
+    const messages = s.ai[1].messages;
+    assert.equal(messages.at(-1).tool_call_id, messages.at(-2).tool_calls[0].id);
+    assert.ok((await s.chat({error:"chyba"})).error);
+  });
+}
+
+test("1.6 běh na jiné větvi ani selhání nasazení není úspěch", async t => {
+  const s = deployment(t);
+  s.runs[1].head_branch = "test";
+  assert.ok((await s.verify()).pending);
+  s.runs[1].head_branch = "main";
+  s.runs[1].conclusion = "failure";
+  assert.equal((await s.verify()).deployed, false);
+});
+
+test("1.3 dokončení po dalším zadání ignoruje starou verzi v jiné kartě", async t => {
+  const s = setup(t);
+  const {proposal:old} = await s.chat(tools(replace()), text("Mám pokračovat?"));
+  const p = await s.propose(replace("Brno","Opava"));
+  assert.ok(!p.incomplete);
+  assert.ok((await s.confirm(old)).error);
+  assert.ok((await s.confirm(p)).committed);
+  assert.equal(s.written.toString(), "Opava");
 });

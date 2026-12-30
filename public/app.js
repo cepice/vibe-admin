@@ -15,6 +15,8 @@
     history: [],   // konverzace pro kontext AI
     log: [],       // zobrazené zprávy (ukládá se do localStorage)
     busy: false,
+    proposal: null,
+    generation: 0,
     prefs: loadPrefs(),
     picked: null,
     previewPage: "",
@@ -87,7 +89,7 @@
     chatEl.innerHTML = "";
     state.history = [];
     for (const m of state.log) {
-      if (m.role === "proposal") { renderProposal(m.proposal); continue; }
+      if (m.role === "proposal") continue;
       addMessage(m.role, m.text, m.actions, m.commitUrl, { persist: false, increment: false });
       if ((m.role === "user" || m.role === "assistant") && typeof m.text === "string" && m.text.trim()) {
         state.history.push({ role: m.role, text: m.text });
@@ -97,14 +99,42 @@
   }
 
   function setSite(id, remember) {
+    if (state.busy) return;
+    state.generation++;
+    state.proposal = null;
+    clearPick();
+    input.value = "";
+    autoGrow();
+    previewFrame.src = "about:blank";
     state.siteId = id;
     if (remember) { try { localStorage.setItem(siteStorageKey(), id); } catch (e) {} }
     renderSite();
-    state.log = loadLog();
+    state.log = loadLog().filter(m => m.role !== "proposal");
     if (state.log.length) renderSavedLog();
     else resetChat(false);
+    reloadProposal();
     refreshZipLink();
     if (!historyOverlay.hidden) { loadHistory(); loadTags(); }
+  }
+
+  function setBusy(busy) {
+    state.busy = busy;
+    send.disabled = busy;
+    siteSelectEl.disabled = busy;
+    fileInput.disabled = busy;
+  }
+
+  async function reloadProposal() {
+    const generation = state.generation;
+    try {
+      const res = await fetch("/api/proposal?" + siteQuery());
+      const data = await res.json();
+      if (generation !== state.generation || state.busy) return;
+      if (!res.ok) throw new Error(data.error);
+      showProposal(data.proposal);
+    } catch {
+      if (generation === state.generation) addMessage("error", "Návrh se nepodařilo načíst. Obnovte prosím stránku.");
+    }
   }
 
   // --- chat ---
@@ -217,37 +247,43 @@
   // Ověření po nasazení
   async function verifyAndReport(sha) {
     if (!sha) return;
-    const el = addMessage("assistant", "Ověřuji, že je změna na webu…", null, null, { persist: false });
-    try {
-      const res = await fetch("/api/verify", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ site: state.siteId, sha }),
-      });
-      const d = await res.json();
-      let text;
-      if (res.ok && d.ok) {
-        text = "✓ Změna je na webu (ověřeno: web vrací " + d.liveStatus + ").";
-      } else if (res.ok && d.deployed && d.liveStatus >= 200 && d.liveStatus < 300 && d.missing && d.missing.length) {
-        text = "⚠ Změna je nasazená, ale na webu jsem nenašel očekávaný text: „" + d.missing.join("“, „") + "“. Zkontroluj to prosím.";
-      } else if (res.ok && !d.deployed) {
-        text = "⚠ Změna je uložená, ale nasazení na web zatím neproběhlo úspěšně (" + (d.runConclusion || d.runStatus || "neznámý stav") + "). Zkus to za chvíli znovu nebo mrkni do historie.";
-      } else {
-        text = "⚠ Změnu jsem uložil, ale živý web se mi zatím nepodařilo ověřit (" + (d.liveStatus || d.error || d.liveError || "bez odpovědi") + ").";
-      }
-      el.innerHTML = "";
-      const p = document.createElement("p");
-      p.textContent = text;
-      el.appendChild(p);
+    const site = state.siteId;
+    const el = addMessage("assistant", "Změna je uložená. Čekám na nasazení…", null, null, { persist: false });
+    const report = text => {
+      if (site !== state.siteId || !el.isConnected) return;
+      el.querySelector("p").textContent = text;
       state.log.push({ role: "assistant", text });
-      if (state.log.length > 60) state.log = state.log.slice(-60);
       saveLog();
       scrollDown();
-    } catch (e) {
-      el.innerHTML = "";
-      const p = document.createElement("p");
-      p.textContent = "⚠ Ověření na webu se nepovedlo: " + (e.message || e);
-      el.appendChild(p);
+    };
+    let offset = 0;
+    try {
+      for (let attempt = 0; attempt < 36; attempt++) {
+        if (site !== state.siteId || !el.isConnected) return;
+        const res = await fetch("/api/verify", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ site, sha, offset }),
+        });
+        const d = await res.json();
+        if (!res.ok) return report("⚠ Změna je uložená. " + (d.error || "Kontrola selhala."));
+        if (d.pending) {
+          await new Promise(resolve => setTimeout(resolve, 3000));
+          continue;
+        }
+        if (d.next > offset) {
+          offset = d.next;
+          el.querySelector("p").textContent = "Ověřuji soubory na webu… " + offset + " z " + d.total;
+          continue;
+        }
+        if (d.ok) return report("✓ Změna je na webu. Ověřený obsah odpovídá uložené verzi.");
+        if (!d.deployed) return report("⚠ Změna je uložená, nasazení se nezdařilo. Kontaktujte správce.");
+        if (d.missing?.length) return report("⚠ Na úvodní stránce chybí očekávaný text „" + d.missing.join("“, „") + "“.");
+        return report("⚠ " + (d.error || "Živý web se nepodařilo ověřit.") + (d.path ? " Soubor: " + d.path : ""));
+      }
+      report("Změna je uložená. Ověření nasazení zatím není dokončené.");
+    } catch {
+      report("⚠ Změna je uložená, ale spojení se při ověřování přerušilo.");
     }
   }
 
@@ -267,9 +303,8 @@
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
     let text = input.value.trim();
-    if (!text || state.busy) return;
-    state.busy = true;
-    send.disabled = true;
+    if (!text || state.busy || !state.siteId) return;
+    setBusy(true);
     input.value = "";
     autoGrow();
     if (state.picked) {
@@ -323,15 +358,14 @@
       pushHistory("user", text);
       pushHistory("assistant", data.reply);
       addMessage("assistant", data.reply, data.actions, data.commitUrl);
-      if (data.proposal) addProposal(data.proposal);
+      showProposal(data.proposal);
       if (data.commitSha) await verifyAndReport(data.commitSha);
     } catch (err) {
       setTyping(false);
       const msg = err && err.name === "AbortError" ? "AI dlouho neodpovídá. Zkus to prosím znovu." : (err.message || err);
       addMessage("error", "Něco se nepovedlo: " + msg, null, null, { persist: false });
     } finally {
-      state.busy = false;
-      send.disabled = false;
+      setBusy(false);
       input.focus();
     }
   });
@@ -369,8 +403,7 @@
     const files = Array.from(fileInput.files || []);
     fileInput.value = "";
     if (!files.length || state.busy) return;
-    state.busy = true;
-    send.disabled = true;
+    setBusy(true);
     try {
       for (const f of files) {
         setTyping(true);
@@ -380,15 +413,14 @@
           const msg = "Soubor nahrán do webu: " + data.path + ". Napiš, co s ním mám udělat (třeba „vlož ho do sekce O nás“).";
           addMessage("assistant", msg);
           pushHistory("assistant", "Do repa byl nahrán soubor " + data.path + ".");
-          if (data.sha) await verifyAndReport(data.sha);
+          if (data.sha) verifyAndReport(data.sha);
         } catch (err) {
           setTyping(false);
           addMessage("error", "Nahrání souboru " + f.name + " se nepovedlo: " + (err.message || err), null, null, { persist: false });
         }
       }
     } finally {
-      state.busy = false;
-      send.disabled = false;
+      setBusy(false);
       input.focus();
     }
   });
@@ -426,7 +458,9 @@
   }
 
   async function revertWeb(sha, label, btn, actions) {
-    if (!window.confirm("Opravdu vrátit web " + (currentSite() ? currentSite().name : "") + " do stavu " + label + "?\n\nAktuální verze zůstane v historii, ale na webu bude tato starší podoba.")) return;
+    if (state.busy) return;
+    if (!window.confirm("Opravdu obnovit spravované soubory webu " + (currentSite() ? currentSite().name : "") + " do stavu " + label + "?\n\nAktuální verze zůstane v historii, ale na webu bude tato starší podoba.")) return;
+    setBusy(true);
     btn.disabled = true;
     const busy = document.createElement("span");
     busy.className = "hist-busy";
@@ -456,7 +490,7 @@
       errEl.className = "hist-busy";
       errEl.textContent = "Nepovedlo se: " + (err.message || err);
       actions.appendChild(errEl);
-    }
+    } finally { setBusy(false); }
   }
 
   function renderHistory(commits) {
@@ -563,6 +597,7 @@
 
   backupBtn.addEventListener("click", async () => {
     if (state.busy) return;
+    setBusy(true);
     backupBtn.disabled = true;
     backupBtn.textContent = "Vytvářím…";
     try {
@@ -579,6 +614,7 @@
     } catch (err) {
       addMessage("error", "Zálohu se nepodařilo vytvořit: " + (err.message || err), null, null, { persist: false });
     } finally {
+      setBusy(false);
       backupBtn.disabled = false;
       backupBtn.textContent = "Vytvořit zálohu";
     }
@@ -645,6 +681,8 @@
   document.getElementById("newChatBtn").addEventListener("click", () => {
     if (state.busy) return;
     resetChat(true);
+    clearPick();
+    if (state.proposal) renderProposal(state.proposal);
     input.focus();
   });
 
@@ -684,19 +722,12 @@
   }
 
   // --- návrh změny (potvrzení před uložením) ---
-  function updateProposalLog(p) {
-    for (const m of state.log) {
-      if (m.role === "proposal" && m.proposal && m.proposal.id === p.id) m.proposal.status = p.status;
-    }
-    saveLog();
-  }
-
-  function addProposal(proposal) {
-    proposal.status = proposal.status || "pending";
-    state.log.push({ role: "proposal", proposal });
-    if (state.log.length > 60) state.log = state.log.slice(-60);
-    saveLog();
-    renderProposal(proposal);
+  // Platná je vždy jen verze načtená ze serveru.
+  function showProposal(proposal) {
+    state.generation++;
+    chatEl.querySelector(".proposal")?.remove();
+    state.proposal = proposal;
+    if (proposal) renderProposal(proposal);
   }
 
   function renderProposal(p) {
@@ -704,7 +735,7 @@
     el.className = "proposal";
     const title = document.createElement("div");
     title.className = "proposal-title";
-    title.textContent = "Navrhovaná změna: " + (p.message || "úprava webu");
+    title.textContent = (p.incomplete ? "Nedokončený návrh: " : "Navrhovaná změna: ") + p.message;
     el.appendChild(title);
     for (const f of p.files || []) {
       const row = document.createElement("div");
@@ -725,6 +756,7 @@
       st.appendChild(r);
       if (f.status === "new") st.appendChild(document.createTextNode(" (nový soubor)"));
       if (f.status === "deleted") st.appendChild(document.createTextNode(" (smazat)"));
+      if (f.count) st.append(" · Počet náhrad: " + f.count);
       row.appendChild(st);
       if (f.preview && f.preview.length) {
         const box = document.createElement("div");
@@ -739,68 +771,50 @@
       }
       el.appendChild(row);
     }
-    const status = p.status || "pending";
-    if (status === "pending") {
-      const actions = document.createElement("div");
-      actions.className = "proposal-actions";
-      const okBtn = document.createElement("button");
-      okBtn.type = "button";
-      okBtn.className = "confirm";
-      okBtn.textContent = "Potvrdit změnu";
-      const noBtn = document.createElement("button");
-      noBtn.type = "button";
-      noBtn.textContent = "Zamítnout";
-      okBtn.addEventListener("click", async () => {
-        okBtn.disabled = true;
-        noBtn.disabled = true;
-        try {
-          const res = await fetch("/api/confirm", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ site: state.siteId, id: p.id }) });
-          const data = await res.json();
-          if (!res.ok) throw new Error(data.error || "Chyba serveru");
-          p.status = "confirmed";
-          updateProposalLog(p);
-          actions.remove();
-          const sp = document.createElement("div");
-          sp.className = "proposal-status ok";
-          sp.textContent = "✓ Potvrzeno a uloženo: " + (data.message || p.message);
-          el.appendChild(sp);
-          addMessage("assistant", "Změna uložena: " + (data.message || p.message) + ".");
-          if (data.commitSha) await verifyAndReport(data.commitSha);
-        } catch (err) {
-          okBtn.disabled = false;
-          noBtn.disabled = false;
-          const sp = document.createElement("div");
-          sp.className = "proposal-status";
-          sp.textContent = "Nepovedlo se: " + (err.message || err);
-          el.appendChild(sp);
-        }
-      });
-      noBtn.addEventListener("click", async () => {
-        okBtn.disabled = true;
-        noBtn.disabled = true;
-        try {
-          await fetch("/api/reject", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ site: state.siteId, id: p.id }) });
-          p.status = "rejected";
-          updateProposalLog(p);
-          actions.remove();
-          const sp = document.createElement("div");
-          sp.className = "proposal-status";
-          sp.textContent = "Zamítnuto – web se nezměnil.";
-          el.appendChild(sp);
-        } catch (err) {
-          okBtn.disabled = false;
-          noBtn.disabled = false;
-        }
-      });
-      actions.appendChild(okBtn);
-      actions.appendChild(noBtn);
-      el.appendChild(actions);
-    } else {
-      const sp = document.createElement("div");
-      sp.className = "proposal-status" + (status === "confirmed" ? " ok" : "");
-      sp.textContent = status === "confirmed" ? "✓ Potvrzeno a uloženo." : "Zamítnuto – web se nezměnil.";
-      el.appendChild(sp);
+    if (p.incomplete) {
+      const note = document.createElement("p");
+      note.textContent = (p.remaining || []).join(" ") + " Pokračujte zprávou v chatu.";
+      el.appendChild(note);
     }
+    const actions = document.createElement("div");
+    actions.className = "proposal-actions";
+    const status = document.createElement("div");
+    status.className = "proposal-status";
+    status.setAttribute("role", "status");
+    const site = state.siteId;
+    function action(label, route) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.textContent = label;
+      if (route === "confirm") btn.className = "confirm";
+      btn.addEventListener("click", async () => {
+        if (state.busy || site !== state.siteId || state.proposal?.id !== p.id) return;
+        setBusy(true);
+        for (const b of actions.children) b.disabled = true;
+        status.textContent = "Zpracovávám…";
+        try {
+          const res = await fetch("/api/" + route, {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ site, id: p.id }),
+          });
+          const data = await res.json();
+          if (!res.ok || !(route === "confirm" ? data.committed : data.ok)) throw new Error(data.error || "Nepodařilo se ověřit výsledek.");
+          showProposal(null);
+          if (route === "confirm") {
+            addMessage("assistant", "Změna uložena: " + (data.message || p.message) + ".");
+            verifyAndReport(data.commitSha);
+          } else addMessage("assistant", "Návrh zamítnut. Web se nezměnil.");
+        } catch (err) {
+          status.textContent = err.message || "Zkuste to prosím znovu.";
+          for (const b of actions.children) b.disabled = false;
+        } finally { setBusy(false); }
+      });
+      actions.appendChild(btn);
+    }
+    if (!p.incomplete) action(p.publishing ? "Ověřit uložení" : "Potvrdit změnu", "confirm");
+    if (!p.publishing) action("Zamítnout", "reject");
+    el.append(actions, status);
+
     chatEl.appendChild(el);
     scrollDown();
   }
@@ -927,14 +941,14 @@
   previewOverlay.addEventListener("click", (e) => { if (e.target === previewOverlay) previewOverlay.hidden = true; });
 
   // --- dostupné AI modely (health check) ---
-  const MODEL_LABELS = {
-    "gemini-3.8-flash": "Gemini 3.8 Flash",
-    "gemini-3.7-flash": "Gemini 3.7 Flash",
-    "gemini-3.6-flash": "Gemini 3.6 Flash",
-    "gemini-3.5-flash-lite": "Gemini 3.5 Flash-Lite",
-    "gemini-3.1-flash-lite-preview": "Gemini 3.1 Flash-Lite",
-  };
-  function modelLabel(id) { return MODEL_LABELS[id] || id; }
+  function updateModelOptions(models) {
+    if (!Array.isArray(models)) return;
+    const selected = prefModel.value || state.prefs.model;
+    prefModel.length = 1;
+    for (const id of models) prefModel.add(new Option(id, id));
+    prefModel.value = models.includes(selected) ? selected : "";
+  }
+
   function healthStatus(e) {
     const now = Date.now();
     if (e.status === "ok" || (e.until && e.until <= now)) return { cls: "ok", text: e.ms ? Math.round(e.ms / 100) / 10 + " s" : "dostupný" };
@@ -947,7 +961,7 @@
     row.className = "model-row";
     const name = document.createElement("span");
     name.className = "model-name";
-    name.textContent = modelLabel(e.model) + (kind === "workers-ai" ? " (Workers AI)" : "");
+    name.textContent = e.model + (kind === "workers-ai" ? " (Workers AI)" : "");
     row.appendChild(name);
     const st = healthStatus(e);
     const badge = document.createElement("span");
@@ -966,6 +980,7 @@
       const res = await fetch("/api/models");
       const d = await res.json();
       const h = d.health || {};
+      updateModelOptions(d.models);
       renderModels(h, status, list);
     } catch (e) {
       status.textContent = "Stav modelů se nepodařilo načíst.";
@@ -995,6 +1010,7 @@
       try {
         const res = await fetch("/api/models/refresh", { method: "POST" });
         const d = await res.json();
+        updateModelOptions(d.models);
         renderModels(d.health || {}, status, list);
       } catch (e) {
         status.textContent = "Kontrola se nepovedla.";

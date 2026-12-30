@@ -17,18 +17,24 @@ Pro každý PR zkopíruj tento seznam do popisu.
 
 - [x] Projít celou výchozí revizi včetně PWA, ikon, šablon, všech položek lockfile, konfigurace, licence a README.
 - [x] Vyhodnotit body 1–3, další provozní rizika a zdroje. Připravit AGENTS.md, tento plán a BEZPECNOST.md. Žádná úprava kódu.
-- [ ] Majitel posoudí tabulku nálezů a rozhodne o dalším postupu. Pokyn pro další fázi je „Pokračuj fází 1“.
+- [x] Majitel schválil pokračování Fází 1.
 
 ## Fáze 1 · Ztráta dat a rozbité funkce
 
-- [ ] **1.1** Oddělit výřezy pro kontext AI od úplného vstupu pro úpravu i porovnání. Nabídnout rozsah řádků a serverovou náhradu nad celkem. Nad bezpečným limitem odmítnout zápis s českým vysvětlením. Test změny začátku 300 kB ověří každý zbývající bajt včetně diakritiky a konců řádků.
-- [ ] **1.2** Číst z konkrétního commitu. Uložit základní commit a SHA blobu každé cesty včetně informace o neexistenci. Při potvrzení porovnat s aktuálním stavem, při konfliktu odmítnout nebo bezpečně přepočítat a znovu předložit. Test dvou návrhů, souběžného posunu větve, vytvoření i smazání.
-- [ ] **1.2** Jediný aktivní návrh na web a uživatele. Další zpráva upřesní stejný návrh. AI čte i rozpracované změny a smazání. Obnova z commitu či zálohy mění jen web, zachová aktuální `.github/` a všechny ostatní nespravované cesty.
-- [ ] **1.3** Po vyčerpání 14 kroků či nedokončení zobrazit hotové a chybějící úpravy, zakázat běžné potvrzení i na serveru. Serverové hledání a náhrada napříč povolenými soubory uvede počty výskytů a seznam souborů. Test patiček.
-- [ ] **1.4** Zachovat původní části Gemini v pořadí a beze změny včetně thoughtSignature. Neměnit rodinu modelů uvnitř kola. Při přechodu začít kolo znovu bez duplicitních účinků. Bezpečně zaznamenat důvod každého přepnutí. Mock i ruční ověření s oprávněným klíčem a wrangler tail až po rozhodnutí vlastníka o billingu.
-- [ ] **1.5** Pro všechny tři Workers AI modely získat anonymizované skutečné odpovědi na syntetické vstupy. Ověřit běžný text, nástroje, návrat výsledku nástroje i chybu. Podle schémat přidat adaptéry a testy nad záznamy, použít stejnou interpretaci pro kontrolu dostupnosti.
-- [ ] **1.6** Doplnit Actions read vedle Contents read/write do README a konfiguračního komentáře. Přidat test oprávnění a jasnou hlášku při 403. Krátké dotazy z prohlížeče s omezením počtu a prodlevou. Sledovat správné nasazovací workflow pro SHA a web. Ověřit změněnou stránku a nový text, odlišit čekání, selhání a neověřitelný stav.
-- [ ] **1.7** Odstranit vypnutý preview model ze všech míst. Jediný katalog na serveru pro UI, automatiku i kontroly. Bez skutečného rozdílu musí server jasně říct, že nic nezměnil, i když model tvrdí opak.
+- [x] **1.1** Oddělit výřezy pro kontext AI od úplného vstupu pro úpravu i porovnání. Nabídnout rozsah řádků a serverovou náhradu nad celkem. Nad bezpečným limitem odmítnout zápis s českým vysvětlením. Test změny začátku 300 kB ověří každý zbývající bajt včetně diakritiky a konců řádků.
+- [x] **1.2** Číst z konkrétního commitu. Uložit základní commit a SHA blobu každé cesty včetně informace o neexistenci. Při potvrzení porovnat s aktuálním stavem, při konfliktu odmítnout nebo bezpečně přepočítat a znovu předložit. Test dvou návrhů, souběžného posunu větve, vytvoření i smazání.
+- [x] **1.2** Jediný aktivní návrh na web a uživatele. Další zpráva upřesní stejný návrh. AI čte i rozpracované změny a smazání. Obnova z commitu či zálohy mění jen web, zachová aktuální `.github/` a všechny ostatní nespravované cesty.
+- [x] **1.3** Po vyčerpání 14 kroků či nedokončení zobrazit hotové a chybějící úpravy, zakázat běžné potvrzení i na serveru. Serverové hledání a náhrada napříč povolenými soubory uvede počty výskytů a seznam souborů. Test patiček.
+- [x] **1.4** Zachovat původní části Gemini v pořadí a beze změny včetně thoughtSignature. Neměnit rodinu modelů uvnitř kola. Při přechodu začít kolo znovu bez duplicitních účinků. Bezpečně zaznamenat důvod každého přepnutí. Test s mockem.
+- [ ] **1.4** Ruční ověření s oprávněným klíčem a wrangler tail až po rozhodnutí vlastníka o billingu.
+- [x] **1.5** Adaptéry a testy podle schémat všech tří Workers AI modelů, včetně textu, nástroje, výsledku a chyby. Stejná interpretace při kontrole dostupnosti.
+- [ ] **1.5** Získat anonymizované skutečné odpovědi všech tří modelů na syntetické vstupy a spustit nad nimi testy. Dosud ověřeno na simulovaných odpovědích.
+- [x] **1.6** Doplnit Actions read vedle Contents read/write do README a konfiguračního komentáře. Přidat test oprávnění a jasnou hlášku při 403. Krátké dotazy z prohlížeče s omezením počtu a prodlevou. Sledovat správné nasazovací workflow pro SHA a web. Ověřit změněnou stránku a nový text, odlišit čekání, selhání a neověřitelný stav.
+- [x] **1.7** Odstranit vypnutý preview model ze všech míst. Jediný katalog na serveru pro UI, automatiku i kontroly. Bez skutečného rozdílu musí server jasně říct, že nic nezměnil, i když model tvrdí opak.
+
+### Provozní poznámky po Fázi 1
+
+Kontrola zdrojů 30. 12. 2026. Kvůli [konzistenci KV](https://developers.cloudflare.com/kv/concepts/how-kv-works/) přesouváme už v této fázi rozhodování o platné verzi do [D1](https://developers.cloudflare.com/d1/worker-api/prepared-statements/). Obsah zůstává v KV, čítače a logy čekají na Fázi 3. Základní postup přechodu a návratu popisuje [README](../README.md). Pro návrhy se používají [soubory v konkrétní revizi](https://docs.github.com/en/rest/repos/contents), [strom s vloženým obsahem](https://docs.github.com/en/rest/git/trees), [commit](https://docs.github.com/en/rest/git/commits) a [posun větve bez vynucení](https://docs.github.com/en/rest/git/refs). Ověření nasazení vychází ze [seznamu změněných souborů](https://docs.github.com/en/rest/commits/commits#get-a-commit). Provedené opravy nemění historické výsledky auditu níže.
 
 ## Fáze 2 · Bezpečnost
 
