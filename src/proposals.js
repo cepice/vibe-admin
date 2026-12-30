@@ -5,10 +5,102 @@ const unavailable = "Návrh už není aktuální. Obnovte stránku a zkontrolujt
 const conflict = "Web se mezitím změnil. Původní návrh zamítněte a zadejte úpravu znovu.";
 const key = id => "draft-v1:" + id;
 
+// Záložní úložiště bez D1: stav slotu držíme v KV (bez atomického compare-and-swap).
+// Vhodné pro menší nasazení / když není D1 dostupná. Souběh jistí i kontrola hlavy
+// repa v GitHubu (fast-forward), takže potvrzení dvakrát necommitne.
+function kvStore(kv, site, email) {
+  const slotKey = "proposal-slot-v1:" + site.id + ":" + email;
+  async function getSlot() {
+    let s = null;
+    try { s = await kv.get(slotKey, "json"); } catch (e) { s = null; }
+    if (!s || typeof s !== "object" || s.expires <= Date.now()) return null;
+    return s;
+  }
+  async function putSlot(s) {
+    await kv.put(slotKey, JSON.stringify(s), { expirationTtl: TTL + 300 });
+  }
+  async function load(row) {
+    const p = await kv.get(key(row.id), "json");
+    if (!p || p.id !== row.id || p.site !== site.id || p.email !== email || p.expires <= Date.now()) {
+      throw new Error("Návrh se nepodařilo načíst. Zkuste to za chvíli znovu.");
+    }
+    return p;
+  }
+  async function active() {
+    const row = await getSlot();
+    if (!row || !["draft", "publishing"].includes(row.state)) return null;
+    const proposal = await load(row);
+    return { ...proposal, publishing: row.state === "publishing" };
+  }
+  async function save(previous, proposal) {
+    const now = Date.now();
+    const expires = now + TTL * 1000;
+    const id = proposal.id;
+    await kv.put(key(id), JSON.stringify({ ...proposal, site: site.id, email, expires }), { expirationTtl: TTL });
+    const row = await getSlot();
+    if (previous) {
+      if (!row || row.id !== previous.id || row.state !== "draft") throw new Error(unavailable);
+      await putSlot({ id, state: "draft", commitSha: null, expires });
+    } else {
+      if (row && ["draft", "publishing"].includes(row.state)) throw new Error(unavailable);
+      await putSlot({ id, state: "draft", commitSha: null, expires });
+    }
+  }
+  async function reject(id) {
+    const row = await getSlot();
+    if (row && row.id === id && row.state === "draft") {
+      await putSlot({ id, state: "rejected", commitSha: null, expires: Date.now() + 60 * 1000 });
+    }
+    await kv.delete(key(id)).catch(() => {});
+    return { ok: true };
+  }
+  async function confirm(id, gh) {
+    const row = await getSlot();
+    if (!row || row.id !== id || row.state === "rejected") throw new Error(unavailable);
+    const receipt = commitSha => ({ ok: true, committed: true, commitSha });
+    if (row.state === "done") return receipt(row.commitSha);
+    const p = await load(row);
+    if (p.view.incomplete || !p.changes.length) throw new Error("Nejprve dokončete návrh v chatu.");
+    const head = await gh.head();
+    let sha = row.commitSha || null;
+    if (row.state === "draft") {
+      const current = new Map((await gh.tree(head.treeSha)).map(f => [f.path, f.sha]));
+      if (p.repo !== site.repo || p.branch !== head.branch || p.base !== head.commitSha ||
+          p.changes.some(c => c.blob !== (current.get(c.path) ?? null))) throw new Error(conflict);
+      sha = await gh.prepare(head, p.changes, p.view.message);
+      await putSlot({ id, state: "publishing", commitSha: sha, expires: Date.now() + TTL * 1000 });
+    }
+    if (head.commitSha !== sha) {
+      try {
+        if (head.commitSha !== p.base || p.repo !== site.repo || head.branch !== p.branch) throw new Error(conflict);
+        await gh.advance(sha);
+      } catch (error) {
+        const latest = await gh.head();
+        if (latest.commitSha !== sha) {
+          if (latest.commitSha === p.base && [401, 403, 422].includes(error.status)) {
+            await putSlot({ id, state: "draft", commitSha: null, expires: Date.now() + TTL * 1000 });
+            throw new Error("GitHub odmítl zápis. Požádejte správce o kontrolu oprávnění a pravidel větve.");
+          }
+          if (latest.commitSha === p.base) throw new Error("Uložení se nepodařilo ověřit. Zkuste potvrzení zopakovat.");
+          await putSlot({ id, state: "rejected", commitSha: null, expires: Date.now() + 60 * 1000 });
+          throw new Error(conflict);
+        }
+      }
+    }
+    try {
+      await putSlot({ id, state: "done", commitSha: sha, expires: Date.now() + 60 * 1000 });
+      await kv.delete(key(id));
+    } catch (e) { console.warn("Úklid dokončeného návrhu se nezdařil."); }
+    return { ...receipt(sha), message: p.view.message };
+  }
+  return { active, save, confirm, reject };
+}
+
 export function proposalStore(env, site, email) {
   const db = env.ADMIN_DB;
   const kv = env.ADMIN_KV;
-  if (!db || !kv) throw new Error("Úložiště návrhů není nastavené. Kontaktujte správce.");
+  if (!kv) throw new Error("Úložiště návrhů není nastavené. Kontaktujte správce.");
+  if (!db) return kvStore(kv, site, email);
   const who = [site.id, email];
 
   async function slot() {
