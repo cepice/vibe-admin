@@ -1,3 +1,4 @@
+import {context} from "./learning.js";
 import { failure, PublicError } from "./auth.js";
 import { managedFile, textFile } from "./policy.js";
 import { proposalStore } from "./proposals.js";
@@ -70,14 +71,17 @@ export async function chat(site, body, env, email, emit) {
   history.push({ role: "user", text: body.message.trim().slice(0, 4000) });
   const chain = (await modelChain(env, normalizePrefs(body.prefs))).filter(p => !site.models?.length || (!p.apiKey && site.models.includes(p.model)));
   if (!chain.length && site.models?.length) throw new PublicError("Žádný povolený model není dostupný.");
-  let work, reply, model, finished = false, steps = 0;
+  const notes=await context(env.ADMIN_DB,site.id,chain,normalizePrefs(body.prefs));
+  let note, work, reply, model, finished = false, steps = 0;
   // Nový poskytovatel začíná jen s uloženým návrhem a historií zpráv.
   for (const [position, provider] of chain.entries()) {
+    note=null;
     work = round(site, draft, previous);
     const list = work.files().filter(p => !/\.(png|jpe?g|gif|webp|avif|svg|ico|pdf|woff2?|ttf|mp4|webm|zip|mp3)$/i.test(p));
     const system = buildSystemPrompt(site);
     const convo = [...history];
     convo[convo.length - 1] = { role:"user", text: JSON.stringify({
+      ...(notes.length?{schvalenaFaktaWebu:notes}:{}),
       zadani: history.at(-1).text,
       vyber: managedFile(site, body.picked?.page) ? {
         page: body.picked.page, selector: String(body.picked.selector).slice(0,300),
@@ -116,7 +120,13 @@ export async function chat(site, body, env, email, emit) {
         let result;
         try {
           result = await work.execute(name, args);
+          if (name==="save_changes" && typeof args.note==="string" && args.note.length<=240) note=args.note.trim();
+
         } catch (error) {
+          const tool=TOOLS.some(t=>t.name===name)?name:"unknown";
+          try {
+            await env.ADMIN_DB.prepare("INSERT INTO tool_errors VALUES (?,?,?)").bind(site.id,tool,Date.now()).run();
+          } catch { console.warn("Chybu nástroje se nepodařilo evidovat."); }
           result = failure(error);
           work.errors.push(result.error + (error instanceof PublicError ? "" : " (ID " + result.errorId + ")"));
         }
@@ -153,7 +163,7 @@ export async function chat(site, body, env, email, emit) {
       if (!finished) remaining.push("Došel počet kroků. Zbytek zadání se nepodařilo ověřit.");
       else if (!work.saved) remaining.push("AI nedokončila kontrolu zadání.");
       proposal = { id, files, incomplete, remaining, message: work.saved || "Rozpracovaná úprava" };
-      await store.save(previous, { id, base: ref.commitSha, repo: site.repo, branch: ref.branch, changes, view: proposal });
+      await store.save(previous, { id, model, note:incomplete?null:note, base: ref.commitSha, repo: site.repo, branch: ref.branch, changes, view: proposal });
     }
     if (proposal.incomplete) {
       reply = "Návrh není dokončený. Připraveno: " + proposal.files.map(f => f.path).join(", ") +

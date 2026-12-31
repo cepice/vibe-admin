@@ -206,3 +206,28 @@ Pro lokální test dej `DEV_MODE=1` do ignorovaného souboru `.dev.vars`, použi
 
 ## Licence
 MIT – viz [LICENSE](LICENSE).
+
+## Fáze 5 · klientské funkce
+
+Po záloze a uzavření rozpracovaných publikací aplikuj migraci 0005 po 0004. Při návratu nejprve zruš všechny plány a dlouhodobé koncepty, vypni plánování a vrať Worker i PWA fáze 4. Rozšíření D1 ponech.
+
+Rychlé akce hledají na vybrané HTML stránce právě jeden jednoduchý obal bez dalších atributů, například `<div data-vibe="phone">123</div>`. Podporované hodnoty jsou phone, email, hours, news, notice, gallery a price. Obal ponech bez vnořené stejné značky. Galerie přidává obrázek, ostatní mění obsah obalu. Pro notice přidej na web soubor templates/notice.js jako externí skript s defer. Jinak se časové omezení neuplatní. Datum se řídí místním časem návštěvníka včetně obou mezních dní. Přímá úprava kliknutím podporuje jednoduché jednoznačné textové prvky.
+
+Dotazy najde majitel v panelu. Volitelný secret DISCORD_WEBHOOK dovolí obecné upozornění bez textu zprávy. Zapnutí plánování vyžaduje SCHEDULE_ENABLED nastavené na 1 a aktualizaci privátního monitor.yml z fáze 4. Každý běh vyřídí jeden splatný návrh webu. Otevřený chat kontroluje vlastní plán po minutě. Zavřená aplikace spoléhá na denní běh Actions. Není zaručen přesný čas. Návrh vyprší dva dny po termínu. Při konfliktu jej zkontroluj ručně. Změny oprávnění nebo webu mohou plán zrušit. Po obnově starší D1 zkontroluj a zruš staré termíny před povolením provozu.
+
+Přehled za kalendářní měsíc UTC vychází z dokončených změn v auditu a posledního měření za každý měřený den. Chybějící den se nepočítá jako výpadek. Kontroluj růst tabulek uptime a tickets. Přibývá jeden záznam na měřený den a web, zápisy dotazů, plánů a auditu. Koncepty déle zabírají místo. Bez nového cronu nebo závislosti.
+
+Ověřeno v dokumentaci 31. 12. 2026 · [rodiče commitů](https://docs.github.com/en/rest/git/commits), [diktování](https://developer.mozilla.org/en-US/docs/Web/API/SpeechRecognition), [sdílení](https://developer.mozilla.org/en-US/docs/Web/Progressive_web_apps/Manifest/Reference/share_target), [převod fotek](https://developer.mozilla.org/en-US/docs/Web/API/HTMLCanvasElement/toBlob), [D1](https://developers.cloudflare.com/d1/platform/pricing/). Rozpoznání hlasu a příjem sdílených souborů závisejí na prohlížeči a systému. Při chybějícím WebP se použije PNG.
+
+## Fáze 6 · vyhodnocování změn
+
+Po záloze a dokončení publikací aplikuj 0006 po 0005. Pro návrat vypni MONTHLY_ISSUE v privátním monitoringu a vrať Worker i klienta fáze 5. Ponech tabulky a indexy. Trigger výsledků bude dál evidovat přechody stavu, stará verze neprovádí jejich úklid. Při delším návratu zajisti odstranění údajů po 90 dnech.
+
+- Autor hodnotí uloženou změnu jednou s důvodem do 300 znaků. Nejde o ověření nasazení. V Historii najde až 20 posledních nehodnocených změn. Správce webu vidí posledních 20 hodnocení a návrhy poznámek. Model může při save_changes navrhnout fakt do 240 znaků. Nejvýše deset čeká na kontrolu, pět schválených jde do dalšího kontextu jako data. Správce může poznámku smazat.
+- Mezi dostupnými a povolenými modely používáme za web a 90 dnů skóre (kladné hlasy + 1) / (všechny hlasy + zamítnuté návrhy + 2). Bez měření je skóre 0,5. Shoda ponechá původní pořadí. Vlastní klíč a výslovný výběr mají přednost. Zamítnutí je nepřesný signál, zahrnuje také konflikty končící zamítnutím. Obnovy sledujeme zvlášť. Nastavení ani oprávnění se automaticky nemění.
+- V soukromém monitoringu pro jeden web aktualizuj templates/private/monitor.yml a nastav proměnnou MONTHLY_ISSUE na 1 pouze v repu přístupném majiteli. Vyžaduje zapnuté Issues a právo issues: write. Denní běh kontroluje existenci Issue za minulý měsíc UTC a založí ji, pokud chybí. Neměň její titulek. Žádné klientské identifikátory ani volné texty do hlášení nepatří. Další job spotřebuje část sdíleného kreditu Actions. Před zapnutím ověř dostupný kredit. Bez nového cronu.
+- D1 přidává čtení skóre a poznámek, zápisy výsledků, hlasů, metadat návrhu, chyb nástrojů a indexů. Při dalším chatu se čistí provozní data starší než 90 dní. Původní audit má samostatnou retenci. Ověřeno 31. 12. 2026 v [ceníku D1](https://developers.cloudflare.com/d1/platform/pricing/) a [dokumentaci Issues](https://docs.github.com/en/rest/issues/issues#create-an-issue). Skutečné čerpání Free, živé modely a publikování Issue nebyly ověřeny.
+
+### Zkušební úlohy
+
+Příkaz `npm test -- --test-name-pattern='eval ·'` spustí 30 zadání v evals/tasks.js proti ukázkovému webu evals/web. CI je zahrnuje v npm test. Simulovaný model dostává zadání a vrací předem připravené volání. Kontrolujeme server, přesnou změnu, strukturu HTML ukázkových stránek, diakritiku a odmítnutí šesti nepovolených cest. Test neměří porozumění modelu. Skutečný model zkoušej jen ručně po dohodě v odděleném testovacím webu s těmito dvěma stránkami. Porovnej návrh s očekávaným výsledkem každé úlohy a před další úlohou jej zamítni. Testovací účet nesmí sdílet produkční evidenci výsledků.

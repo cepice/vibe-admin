@@ -51,7 +51,8 @@ export async function management(env,user,body,url) {
       return new Response("\ufeff"+[keys,...audit.map(r=>keys.map(k=>r[k]))].map(row=>row.map(field).join(";")).join("\r\n"),
         {headers:{"Content-Type":"text/csv;charset=utf-8","Content-Disposition":"attachment; filename=audit.csv"}});
     }
-    return json({sites:await rows("SELECT * FROM sites ORDER BY id"),users:await rows("SELECT * FROM users ORDER BY email"),
+    return json({tickets:await rows("SELECT * FROM tickets WHERE state='open' ORDER BY ts LIMIT 100"),
+      sites:await rows("SELECT * FROM sites ORDER BY id"),users:await rows("SELECT * FROM users ORDER BY email"),
       roles:await rows("SELECT * FROM memberships"),system:user.system,audit,models:catalog(env,null).models,
       health:await rows("SELECT * FROM health_checks"),
       usage:await rows("SELECT site,sum(micro_neurons)/1000000.0 neurons,sum(1-ok) errors FROM ai_usage WHERE ts>=? GROUP BY site",Date.now()-86400000)});
@@ -63,7 +64,11 @@ export async function management(env,user,body,url) {
     changes.push(sql("INSERT INTO audit_log(ts,actor,action,target,previous,current) SELECT ?,?,?,?,("+previous+"),?",
       Date.now(),user.email,kind,target,...args,JSON.stringify(next)));
   }
-  if (kind==="system") {
+  if (kind==="resolve") {
+    valid(Number.isSafeInteger(id));
+    audit(String(id),"SELECT state FROM tickets WHERE id=?","closed",id);
+    changes.push(sql("UPDATE tickets SET state='closed' WHERE id=?",id));
+  } else if (kind==="system") {
     const value={readonly:body.readonly===true,message:String(body.message||"").slice(0,500)};
     audit("system","SELECT value FROM settings WHERE id='system'",value);
     changes.push(sql("INSERT OR REPLACE INTO settings VALUES ('system',?)",JSON.stringify(value)));
@@ -116,6 +121,8 @@ export async function monitor(env,body) {
   }
   const {http,tls,domain,token,broken,score}=body;
   valid([http,tls,domain,token,broken,score].every(Number.isSafeInteger));
+  await env.ADMIN_DB.prepare("INSERT OR REPLACE INTO uptime VALUES (?,?,?,?,?)")
+    .bind(id,Math.floor(Date.now()/86400000),http,broken,score).run();
   await recordHealth(env,id,"monitor",`HTTP ${http}, TLS ${tls} dní, doména ${domain} dní, token ${token} dní, vadné odkazy ${broken}, výkon ${score}/100`);
   let deploy="nezjištěno";
   if (env.GH_TOKEN) {

@@ -39,7 +39,10 @@ export async function authenticate(request, env) {
     } catch { return null; }
   }
   if (typeof email !== "string") return null;
-  email = email.trim().toLowerCase();
+  return accountFor(env,email.trim().toLowerCase());
+}
+
+export async function accountFor(env,email) {
   const db = env.ADMIN_DB;
   const account = await db?.prepare("SELECT owner FROM users WHERE email=? AND enabled=1").bind(email).first();
   if (!account) return null;
@@ -62,7 +65,7 @@ export async function postBody(request, url, service=false) {
   if (!/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(h.get("Content-Type")) || h.has("Content-Encoding")) {
     throw new PublicError("Nepodporovaný formát.", 415);
   }
-  const limit = url.pathname === "/api/upload" ? 7 * 1024 * 1024 : 256 * 1024;
+  const limit = ["/api/upload","/api/quick"].includes(url.pathname) ? 7 * 1024 * 1024 : 256 * 1024;
   const tooBig = new PublicError("Požadavek je příliš velký.", 413);
   if (Number(h.get("Content-Length")) > limit) throw tooBig;
   const reader = request.body?.getReader();
@@ -86,7 +89,7 @@ export async function postBody(request, url, service=false) {
 }
 
 // Vlastní provozní limity adminu. Okna jsou společná pro všechny uživatele webu.
-const perMinute = { upload: 8, revert: 3, tag: 3, zip: 3, verify: 40, "models/refresh": 1, chat: 12, confirm: 12 };
+const perMinute = { feedback: 10, note: 10, ticket: 3, plan: 8, quick: 8, upload: 8, revert: 3, tag: 3, zip: 3, verify: 40, "models/refresh": 1, chat: 12, confirm: 12 };
 export async function checkBudget(env, site, operation) {
   if (!Object.hasOwn(perMinute, operation)) return;
   const now = Date.now();

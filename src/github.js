@@ -9,12 +9,8 @@ const HISTORY_LIMIT = 12;
 // ---------- Nahrávání souborů (obrázky, PDF…) ----------
 
 export async function uploadFile(site, body, env, email) {
-  const rawName = body.filename;
-  if (!rawName || rawName.length > 160 || /[\/\\%\x00-\x1f]/.test(rawName) || rawName.startsWith(".") ||
-      rawName.split(".").length !== 2) throw new PublicError("Použijte jednoduchý název s jednou příponou.");
-  const ext = rawName.split(".").pop().toLowerCase();
-  const data = body.data;
-  checkUpload(rawName, data);
+  const {data}=body;
+  const allocate=attachment(site,body);
   const store = proposalStore(env, site, email);
   const previous = await store.active();
   const gh = github(env, site);
@@ -23,24 +19,7 @@ export async function uploadFile(site, body, env, email) {
     throw new PublicError("Nejprve vyřešte předchozí návrh.");
   }
   const tree = await gh.tree(ref.treeSha);
-  const existing = new Set([...tree, ...(previous?.changes || [])].map(e => e.path));
-
-  const base = rawName
-    .replace(/\.[^.]+$/, "")
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 60) || "soubor";
-  const dir = site.uploadDir;
-  let n = 1;
-  let path = dir + "/" + base + "." + ext;
-  while (existing.has(path)) {
-    n++;
-    path = dir + "/" + base + "-" + n + "." + ext;
-  }
-
+  const path=allocate([...tree,...(previous?.changes||[])]);
   const id = crypto.randomUUID();
   const changes = [...(previous?.changes || []), {path, base64:data, blob:null}];
   const files = [...(previous?.view.files || []), {path, binary:true, status:"new"}];
@@ -158,12 +137,16 @@ export async function listHistory(site, env) {
 }
 
 export async function revertTo(site, sha, env, email) {
-  if (!/^[0-9a-f]{7,40}$/i.test(sha)) throw new PublicError("Neplatná verze.");
+  if (sha!=="previous" && !/^[0-9a-f]{7,40}$/i.test(sha)) throw new PublicError("Neplatná verze.");
   const store = proposalStore(env, site, email);
   if (await store.active()) throw new PublicError("Nejdřív potvrďte nebo zamítněte otevřený návrh.");
 
   const gh = github(env, site);
   const head = await gh.head();
+  if (sha==="previous") {
+    sha=head.parent;
+    if (!/^[a-f0-9]{40}$/.test(sha)) throw new PublicError("Předchozí verzi nelze jednoznačně určit. Vyberte ji v Historii.");
+  }
   const target = await gh.getGitCommit(sha);
   const [before, after] = await Promise.all([gh.tree(head.treeSha), gh.tree(target.treeSha)]);
   const index = tree => new Map(tree.map(f => [f.path, f]));
@@ -253,7 +236,7 @@ export function github(env, site) {
       const commitSha = refData.object.sha;
       const commitRes = await call(`${api}/git/commits/${commitSha}`);
       const commitData = await commitRes.json();
-      return { branch, commitSha, treeSha: commitData.tree.sha };
+      return { branch, commitSha, treeSha: commitData.tree.sha, parent:commitData.parents?.length===1 ? commitData.parents[0].sha : null };
     },
     async tree(treeSha) {
       const res = await call(`${api}/git/trees/${treeSha}?recursive=1`);
@@ -375,5 +358,35 @@ export function github(env, site) {
       return runs[0] || null;
 
     },
+  };
+}
+
+
+// Rychlé akce i samostatné přílohy sdílejí kontrolu obsahu a pojmenování.
+export function attachment(site,body) {
+  const rawName = body.filename;
+  if (typeof rawName!=="string" || !rawName || rawName.length > 160 || /[\/\\%\x00-\x1f]/.test(rawName) || rawName.startsWith(".") ||
+      rawName.split(".").length !== 2) throw new PublicError("Použijte jednoduchý název s jednou příponou.");
+  const ext = rawName.split(".").pop().toLowerCase();
+  const data = body.data;
+  checkUpload(rawName, data);
+  return entries=>{
+    const existing=new Set(entries.map(e=>e.path));
+    const base = rawName
+      .replace(/\.[^.]+$/, "")
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .slice(0, 60) || "soubor";
+    const dir = site.uploadDir;
+    let n = 1;
+    let path = dir + "/" + base + "." + ext;
+    while (existing.has(path)) {
+      n++;
+      path = dir + "/" + base + "-" + n + "." + ext;
+    }
+    return path;
   };
 }

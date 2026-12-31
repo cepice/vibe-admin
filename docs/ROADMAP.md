@@ -85,24 +85,24 @@ Stav implementace v PR. Šablony nejsou aktivované. Živé kontroly, externí u
 
 ## Fáze 5 · Klientská vylepšení v závazném pořadí
 
-- [ ] **5.1** Rozvinout bezpečný náhled z Fáze 2 pro porovnání před a po na mobilu i počítači před potvrzením.
-- [ ] **5.2** Velké tlačítko „Vrátit poslední změnu“.
-- [ ] **5.3** Rychlé akce bez AI přes atributy data-vibe v HTML i po vyčerpání kvóty. Telefon, e-mail, otevírací doba, novinka, upozornění od–do, přidání fotky do galerie a výměna PDF ceníku.
-- [ ] **5.4** Upravit text přímo kliknutím v náhledu bez AI.
-- [ ] **5.5** Fotky z mobilu zmenšit a převést do WebP, odstranit EXIF i polohu, doplnit alt a sdílení do PWA.
-- [ ] **5.6** Diktování v podporovaných prohlížečích s informací, kam zvuk odchází.
-- [ ] **5.7** „Poslat dotaz správci“ vytvoří požadavek v panelu a upozorní majitele.
-- [ ] **5.8** Koncepty a plánované zveřejnění bez nového cron triggeru.
-- [ ] **5.9** Měsíční přehled změn, dostupnosti, chyb a tipů na SEO.
-- [ ] **5.10** Úvodní průvodce, srozumitelné stavy, klávesnice, správný fokus v dialozích, tmavý režim a hláška při výpadku sítě.
+- [x] **5.1** Rozvinout bezpečný náhled z Fáze 2 pro porovnání před a po na mobilu i počítači před potvrzením.
+- [x] **5.2** Velké tlačítko „Vrátit poslední změnu“.
+- [x] **5.3** Rychlé akce bez AI přes atributy data-vibe v HTML i po vyčerpání kvóty. Telefon, e-mail, otevírací doba, novinka, upozornění od–do, přidání fotky do galerie a výměna PDF ceníku.
+- [x] **5.4** Upravit text přímo kliknutím v náhledu bez AI.
+- [x] **5.5** Fotky z mobilu zmenšit a převést do WebP, odstranit EXIF i polohu, doplnit alt a sdílení do PWA.
+- [x] **5.6** Diktování v podporovaných prohlížečích s informací, kam zvuk odchází.
+- [x] **5.7** „Poslat dotaz správci“ vytvoří požadavek v panelu a upozorní majitele.
+- [x] **5.8** Koncepty a plánované zveřejnění bez nového cron triggeru.
+- [x] **5.9** Měsíční přehled změn, dostupnosti, chyb a tipů na SEO.
+- [x] **5.10** Úvodní průvodce, srozumitelné stavy, klávesnice, správný fokus v dialozích, tmavý režim a hláška při výpadku sítě.
 
 ## Fáze 6 · Sebezlepšování
 
-- [ ] Palec nahoru/dolů s důvodem po každé změně. Evidovat i zamítnuté návrhy, vrácené změny a selhání nástrojů s přiměřenou retencí.
-- [ ] Paměť každého webu s omezenou délkou. AI navrhne poznámku, například umístění otevírací doby. Do promptu ji zařadit až po schválení správcem.
-- [ ] V evals/ ukázkový web a asi 30 českých úloh. Ověřit správný soubor, žádné další zásahy, platné HTML, diakritiku i odmítnutí nebezpečných požadavků. CI s mockem, skutečné modely jen ručně.
-- [ ] Seřadit povolené modely podle naměřené úspěšnosti a dostupnosti.
-- [ ] Měsíční GitHub Issue pro majitele s nejčastějšími selháními a návrhy úprav, bez identifikátorů klientů. Systém nikdy sám neupraví svůj kód, pravidla ani oprávnění. Po každé fázi lidská revize Poučení.
+- [x] Palec nahoru/dolů s důvodem po každé změně. Evidovat i zamítnuté návrhy, vrácené změny a selhání nástrojů s přiměřenou retencí.
+- [x] Paměť každého webu s omezenou délkou. AI navrhne poznámku, například umístění otevírací doby. Do promptu ji zařadit až po schválení správcem.
+- [x] V evals/ ukázkový web a asi 30 českých úloh. Ověřit správný soubor, žádné další zásahy, platné HTML, diakritiku i odmítnutí nebezpečných požadavků. CI s mockem, skutečné modely jen ručně.
+- [x] Seřadit povolené modely podle naměřené úspěšnosti a dostupnosti.
+- [x] Měsíční GitHub Issue pro majitele s nejčastějšími selháními a návrhy úprav, bez identifikátorů klientů. Systém nikdy sám neupraví svůj kód, pravidla ani oprávnění. Po každé fázi lidská revize Poučení.
 
 ## Audit funkčnosti a provozu
 

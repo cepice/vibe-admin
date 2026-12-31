@@ -48,3 +48,5 @@ Místní měření spustíš příkazem `VIBE_BENCH=1 npm test -- --test-name-pa
 - Fáze 3 · Testuj velikost jednoho řádku i celou transakci D1 včetně selhání uprostřed. Přesměrování a další pokusy počítej před voláním. Při změně modelů ověř i jejich sazby v `src/store.js`. Rozlišuj odhad účtu, měření CPU testovacího procesu a účtovanou spotřebu Workeru.
 - Fáze 3 · Měř zvlášť nahrání a náhled velké přílohy. Ověř dostupnost dekodéru v místním Workerd, verze Node v testech může používat jinou cestu.
 - Fáze 4 · Zkoušej opětovné povolení účtu i odvolání souhlasu. Obnovu ověř v oddělené databázi. Přístup k panelu a k monitoringu ověřuj různými publiky Access. Šablony nasazení v public/workflows a templates měň spolu.
+- Fáze 5 · Při plánování ověřuj souhlas, verzi a oprávnění i při spuštění. Testuj zrušení, konflikt a opakovaný běh. Rozlišuj nejdřívější termín a skutečné nasazení.
+- Fáze 6 · Odděluj hodnocení uživatelů od měření dostupnosti a od testů s mockem. Nikdy nevkládej volný text zpětné vazby do promptu ani do Issue. Po každé změně ověř izolaci webů.

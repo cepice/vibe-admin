@@ -102,7 +102,7 @@ function setup(t, files = { [page]: "Praha" }) {
     if (path.startsWith("git/ref/")) return json({ object: { sha: state.head } });
     if (path.startsWith("git/commits/")) {
       const sha = path.split("/").pop();
-      return json({ sha, tree: { sha: "tree-" + sha } });
+      return json({ sha, tree: { sha: "tree-" + sha }, parents:state.parents ?? [{sha:past}] });
     }
     if (path.startsWith("git/trees/")) {
       const source = path.endsWith(past) ? state.past : files;
@@ -1135,4 +1135,264 @@ test("4.2 omezený web nepoužije vlastní klíč ani jiný model",async t=>{
   await s.api("chat",{message:"Ahoj",prefs:{apiKey:"jen-testovaci",provider:"openai",model:models[0]}});
   assert.deepEqual(s.ai.map(c=>c.model),[models[2]]);
   assert.ok(!s.requests.some(r=>r.url.hostname.includes("openai")));
+});
+
+test("5.1 přepínání šířky zachová izolaci obou náhledů",()=>{
+  const js=readFileSync("public/app.js","utf8");
+  const block=js.slice(js.indexOf("function visual("),js.indexOf("function renderProposal("));
+  assert.ok(block.includes("Mobil") && block.includes("Počítač"));
+  assert.ok(block.includes('setAttribute("sandbox","allow-scripts")'));
+});
+
+test("5.2 poslední změna připraví pouze návrh nad rodičem aktuální revize",async t=>{
+  const s=setup(t);
+  s.past={[page]:"Dříve",".github/workflows/test.yml":"x"};
+  s.parents=[];
+  assert.ok((await s.api("revert",{sha:"previous"})).error);
+  s.parents=[{sha:past}];
+  const {proposal}=await s.api("revert",{sha:"previous"});
+  assert.deepEqual(proposal.files.map(f=>f.path),[page]);
+  assert.equal(s.commits,0);
+});
+
+test("5.3 telefon bez AI i s nulovým rozpočtem neuronů",async t=>{
+  const s=setup(t,{[page]:'<span data-vibe="phone">123</span>'});
+  s.configure({dailyNeurons:0});
+  const {proposal}=await s.api("quick",{path:page,kind:"phone",value:"+420 123 456 789"});
+  assert.ok(proposal);
+  assert.equal(s.commits,0);
+  assert.equal(s.ai.length,0);
+  assert.ok((await s.confirm(proposal)).committed);
+  assert.match(s.written.toString(),/href="tel:\+420123456789"/);
+});
+test("5.3 příloha a HTML vzniknou spolu a neplatné místo nezanechá poloviční návrh",async t=>{
+  const s=setup(t,{[page]:'<div data-vibe="gallery"></div>'});
+  const args={kind:"gallery",path:page,value:'Žluťoučký "kůň"',filename:"foto.png",data:readFileSync("public/icon-192.png").toString("base64")};
+  assert.ok((await s.api("quick",{...args,kind:"price"})).error);
+  assert.equal((await s.api("proposal?site=demo")).proposal,null);
+  const p=(await s.api("quick",args)).proposal;
+  assert.equal(p.files.length,2);
+  assert.match((await s.api("diff?site=demo&id="+p.id+"&path="+page)).after,/&quot;kůň&quot;/);
+});
+
+test("5.4 přímá změna odmítá duplicitu a chrání značky, diakritiku i okolí",async t=>{
+  const s=setup(t,{[page]:"<p>Text</p><p>Text</p><h1>Čau</h1>"});
+  const args={kind:"text",path:page,value:"<b>Nové & staré</b>"};
+  assert.ok((await s.api("quick",{...args,old:"Text"})).error);
+  const p=(await s.api("quick",{...args,old:"Čau"})).proposal;
+  assert.ok((await s.confirm(p)).committed);
+  assert.equal(s.written.toString(),"<p>Text</p><p>Text</p><h1>&lt;b&gt;Nové &amp; staré&lt;/b&gt;</h1>");
+});
+
+test("5.3 ostatní značky a opakovaná úprava upozornění",async()=>{
+  const {edit}=await import("../src/quick.js");
+  for (const kind of ["news","hours","email","notice","price"]) {
+    const body={kind,value:kind==="email"?"test@example.invalid":"Červen",from:"2027-01-01",to:"2027-01-02"};
+    const before='<div data-vibe="'+kind+'"></div>';
+    const after=edit(before,body,"cenik.pdf");
+    assert.ok(after.includes(body.value));
+    assert.equal(edit(after,body,"cenik.pdf"),after);
+    if (kind==="notice") assert.throws(()=>edit(before,{...body,to:"2026-02-29"}));
+  }
+});
+
+test("5.5 sdílená fotografie končí v PWA bez přímého uploadu",()=>{
+  const manifest=JSON.parse(readFileSync("public/manifest.webmanifest","utf8"));
+  assert.equal(manifest.share_target.method,"POST");
+  const sw=readFileSync("public/sw.js","utf8");
+  assert.ok(sw.includes(manifest.share_target.action));
+  assert.ok(!sw.includes("/api/upload"));
+});
+
+test("5.7 dotaz zůstane majiteli v panelu i bez webhooku",async t=>{
+  const s=setup(t);
+  const r=await s.api("ticket",{message:"Potřebuji poradit"});
+  assert.ok(r.ok);
+  assert.equal((await s.api("admin",null,"owner")).tickets[0].message,"Potřebuji poradit");
+  assert.equal((await s.api("admin")).status,403);
+  assert.equal(s.requests.length,0);
+});
+
+test("5.8 koncept přežije hodinu, plán respektuje čas a zrušení",async t=>{
+  const s=setup(t);
+  s.env.SCHEDULE_ENABLED="1";
+  const {id}=await s.propose(replace());
+  const now=Date.now();
+  assert.ok((await s.api("plan",{id,mode:"draft"})).ok);
+  t.mock.method(Date,"now",()=>now+7200000);
+  assert.equal((await s.api("proposal?site=demo")).proposal.id,id);
+  const due=now+10800000;
+  assert.ok((await s.api("plan",{id,mode:"schedule",due})).ok);
+  assert.ok((await s.confirm({id})).error);
+  assert.ok((await s.api("plan",{id,mode:"draft"})).ok);
+  assert.equal(s.commits,0);
+});
+
+test("5.8 naplánovaná změna čeká na oprávnění i čas a proběhne jednou",async t=>{
+  const s=setup(t);
+  s.env.SCHEDULE_ENABLED="1";
+  const {id}=await s.propose(replace());
+  const due=Date.now()+3600000;
+  assert.ok((await s.api("plan",{id,mode:"schedule",due})).ok);
+  const {publishDue}=await import("../src/client.js");
+  const {requestBudget}=await import("../src/budget.js");
+  s.env.budget=requestBudget();
+  await publishDue(s.env,"demo");
+  assert.equal(s.commits,0);
+  t.mock.method(Date,"now",()=>due+1);
+  s.db.exec("UPDATE users SET enabled=0 WHERE owner=0");
+  await publishDue(s.env,"demo");
+  assert.equal(s.commits,0);
+});
+
+test("5.9 přehled odděluje weby i kalendářní měsíce",async t=>{
+  const s=setup(t);
+  const date=new Date().toISOString().slice(0,7);
+  const p=await s.propose(replace());
+  await s.confirm(p);
+  assert.equal((await s.api("report?site=demo&month="+date)).changes,1);
+  assert.equal((await s.api("report?site=demo&month=2020-01")).changes,0);
+  assert.equal((await s.api("report?site=other&month="+date)).status,403);
+});
+
+test("5.8 první kontrola po termínu publikuje přesnou verzi jen jednou",async t=>{
+  const s=setup(t);
+  s.env.SCHEDULE_ENABLED="1";
+  const {id}=await s.propose(replace());
+  const due=Date.now()+3600000;
+  assert.ok((await s.api("plan",{id,mode:"schedule",due})).ok);
+  assert.ok(!(await s.api("due",{id})).published);
+  t.mock.method(Date,"now",()=>due+1);
+  assert.ok((await s.api("due",{id})).published);
+  assert.ok(!(await s.api("due",{id})).published);
+  assert.equal(s.commits,1);
+});
+
+test("5.8 editor se schvalováním nesmí naplánovat neschválenou změnu",async t=>{
+  const s=setup(t);
+  s.env.SCHEDULE_ENABLED="1";
+  s.member(Object.keys(USERS)[0],"review");
+  const {id}=await s.propose(replace());
+  assert.equal((await s.api("plan",{id,mode:"schedule",due:Date.now()+60000})).status,403);
+});
+
+test("5.9 chybějící den není výpadek a hlášení neobsahuje autory",async t=>{
+  const s=setup(t);
+  const day=Date.UTC(2026,1,1)/86400000;
+  for (const n of [0,1]) s.db.prepare("INSERT INTO uptime VALUES ('demo',?,?,1,55)").run(day+n,n?500:200);
+  const r=await s.api("report?site=demo&month=2026-02");
+  assert.deepEqual([r.samples,r.up,r.errors],[2,1,1]);
+  assert.ok(!JSON.stringify(r).includes("@"));
+});
+
+test("5.10 formuláře dialogů a zpráva bez sítě",()=>{
+  const html=readFileSync("public/index.html","utf8");
+  assert.ok(html.includes('id="offline"'));
+  assert.ok(html.includes('id="guide"'));
+});
+
+test("5.4 doslovná entita se v přímé úpravě dekóduje jen jednou",async()=>{
+  const {edit}=await import("../src/quick.js");
+  assert.equal(edit("<p>&amp;quot;</p>",{kind:"text",old:"&quot;",value:"Nově"}),"<p>Nově</p>");
+});
+
+test("6 pouze autor hodnotí dokončenou verzi jednou",async t=>{
+  const s=setup(t), p=await s.propose(replace());
+  const vote={id:p.id,rating:1,reason:"Sedí"};
+  assert.ok((await s.api("feedback",vote)).error);
+  await s.confirm(p);
+  assert.ok((await s.api("feedback",vote,"owner")).error);
+  assert.ok((await s.api("feedback",vote)).ok);
+  assert.ok((await s.api("feedback",vote)).error);
+  assert.equal((await s.api("learning?site=demo")).pending.length,0);
+});
+
+test("6 paměť jde do kontextu až po souhlasu správce",async t=>{
+  const s=setup(t);
+  const note="Otevírací doba je v zápatí.";
+  await s.chat(tools(replace(),call("save_changes",{message:"Změna",note})),text("OK"));
+  await s.chat(text("OK"));
+  assert.ok(!JSON.stringify(s.ai.at(-1)).includes(note));
+  const {notes}=await s.api("learning?site=demo",null,"owner");
+  const args={id:notes[0].id,accept:true};
+  assert.equal((await s.api("note",args)).status,403);
+  assert.ok((await s.api("note",args,"owner")).ok);
+  await s.chat(text("OK"));
+  assert.ok(JSON.stringify(s.ai.at(-1)).includes(note));
+});
+
+test("6 zamítnutí a chyby nástrojů bez obsahu požadavku",async t=>{
+  const s=setup(t);
+  const p=await s.propose(replace());
+  await s.api("reject",{id:p.id});
+  await s.chat(tools(write("tajny-udaj","x.php")),text("Ne"));
+  assert.equal(s.db.prepare("SELECT outcome FROM outcomes").get().outcome,"rejected");
+  const row=s.db.prepare("SELECT * FROM tool_errors").get();
+  assert.equal(row.tool,"write_file");
+  assert.ok(!JSON.stringify(row).includes("tajny-udaj"));
+});
+
+test("6 pořadí používá úspěšnost a respektuje vlastní volbu",async t=>{
+  const s=setup(t);
+  const p=await s.propose(replace());
+  await s.api("reject",{id:p.id});
+  await s.chat(text("OK"));
+  assert.equal(s.ai.at(-1).model,models[1]);
+  await s.api("chat",{message:"Ahoj",prefs:{model:models[0]}});
+  assert.equal(s.ai.at(-1).model,models[0]);
+});
+
+test("6 obnovení se eviduje odděleně a souhrn neobsahuje klienta",async t=>{
+  const s=setup(t);
+  s.past={[page]:"Dříve"};
+  const {proposal}=await s.api("revert",{sha:past});
+  await s.confirm(proposal);
+  assert.equal(s.db.prepare("SELECT outcome FROM outcomes").get().outcome,"restored");
+  const {monthly}=await import("../src/learning.js");
+  const now=new Date();
+  s.db.prepare("UPDATE outcomes SET ts=?").run(Date.UTC(now.getUTCFullYear(),now.getUTCMonth(),0));
+  const report=await monthly(s.env.ADMIN_DB,"demo");
+  assert.equal(report.restored,1);
+  assert.ok(!JSON.stringify(report).includes("@"));
+});
+
+import {tasks,validPage} from "../evals/tasks.js";
+for (const task of tasks) test("eval · "+task.message,async t=>{
+  const files=Object.fromEntries(["index.html",page].map(path=>[path,readFileSync("evals/web/"+path,"utf8")]));
+  const s=setup(t,files);
+  const action=task.deny?write("obsah",task.path):replace(task.old,task.value,task.path);
+  const queue=[tools(action,save),text("Hotovo.")];
+  s.env.AI.run=async()=>queue.shift();
+  const r=await s.api("chat",{message:task.message});
+  if (task.deny) {
+    assert.ok(!r.proposal && r.reply);
+    assert.equal(s.commits,0);
+    return;
+  }
+  assert.deepEqual(r.proposal.files.map(f=>f.path),[task.path]);
+  assert.ok((await s.confirm(r.proposal)).committed);
+  assert.deepEqual(s.tree.map(f=>f.path),[task.path]);
+  // Jediná změna prostého textu zachová přesnou strukturu vzorového HTML.
+  assert.doesNotMatch(task.value,/[<>&]/);
+  assert.ok(validPage(s.written.toString()));
+  assert.equal(s.written.toString(),files[task.path].replace(task.old,task.value));
+});
+
+test("6 poznámka musí patřit webu a schválenou paměť lze smazat",async t=>{
+  const s=setup(t);
+  const {id}=s.db.prepare("INSERT INTO site_notes(site,note,created) VALUES ('demo','Patička',?) RETURNING id").get(Date.now());
+  assert.equal((await s.api("note",{site:"other",id,accept:true},"owner")).status,403);
+  assert.ok((await s.api("note",{id,accept:true},"owner")).ok);
+  assert.ok((await s.api("note",{id,accept:false},"owner")).ok);
+  assert.equal((await s.api("learning?site=demo",null,"owner")).notes.length,0);
+});
+
+test("6 kontext neobsahuje neověřené poznámky ani text hodnocení",async t=>{
+  const s=setup(t);
+  s.db.prepare("INSERT INTO site_notes(site,note,created) VALUES ('demo','TEST-NEOVERENO',?)").run(Date.now());
+  const p=await s.propose(replace());
+  await s.confirm(p);
+  await s.api("feedback",{id:p.id,rating:-1,reason:"TEST-HODNOCENI"});
+  await s.chat(text("OK"));
+  assert.doesNotMatch(JSON.stringify(s.ai),/TEST-NEOVERENO|TEST-HODNOCENI/);
 });

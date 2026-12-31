@@ -94,3 +94,7 @@ U Groq a OpenRouter jsem v uvedených podmínkách nenašel stejný obecný pož
 D1 rozhoduje o členství po ověření Access. Jediného vlastníka lze založit pouze mimo panel. Přístup k panelu a exportu auditu má jen on. CSV obsahuje osobní údaje. Audit je ve stejné databázi, správce D1 jej může změnit. Při vyřazení účtu ověř i Access a dobu uchování záloh. Vypnutí nezastaví již běžící operace.
 
 Pro monitoring použij oddělené publikum Access, kontrolu podepsaného common_name a pravidlo Service Auth. Uniklý servisní token umožní podvrhnout metriky a zakládat tagy v rámci nastavených limitů. Neumožní získat uživatelskou relaci. Lighthouse spouští nedůvěryhodný obsah v jiném jobu než odeslání hlášení. Export D1 patří do odděleného privátního repa s omezením zápisu. Osoba s možností úpravy jeho workflow může získat přístup k záložním datům. Přesné kroky uvádí [provozní příručka](RUNBOOK.md).
+
+## Fáze 6
+
+O výsledku a autorovi rozhoduje uložená verze na serveru. Jedinečný index brání opakovanému hlasování. Důvod hodnocení není součástí promptu ani Issue. U chyb ukládáme pouze známý název nástroje nebo kategorii unknown, web a čas. Přístup k poznámkám je oddělený podle webu. Schválení není důkaz bezpečnosti textu. Správce odmítá instrukce, osobní údaje a tajemství. Serverové zásady a schvalování zůstávají povinné. Zpráva navrhuje ruční kontroly, nemá právo měnit repozitář ani pravidla.

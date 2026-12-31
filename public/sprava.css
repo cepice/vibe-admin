@@ -14,3 +14,8 @@ pre,article,fieldset{white-space:pre-wrap;overflow-wrap:anywhere;min-width:0}
 article{border-top:1px solid #d5deeb;padding:.75rem 0}
 #status{position:sticky;top:0;background:#e1edff;border-radius:.5rem;padding:.6rem}
 [hidden]{display:none}
+@media(prefers-color-scheme:dark){
+ body{background:#0b1526;color:#edf3ff;color-scheme:dark}
+ section,details,input:not([type=checkbox]),textarea,select,#status{background:#172339;color:inherit;border-color:#536788}
+ a{color:#abd0ff}
+}
