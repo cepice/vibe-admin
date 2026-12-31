@@ -46,3 +46,4 @@ Místní měření spustíš příkazem `VIBE_BENCH=1 npm test -- --test-name-pa
 
 - Fáze 2 · Otestuj také sestavený balíček z `wrangler deploy --dry-run`. Skript výběru se spouští samostatně v sandboxu a vyžaduje `keep_names: false`, jinak Wrangler může přidat nedostupnou pomocnou funkci. Při změnách náhledu ověř přímé otevření, styly, obrázky, výběr dotykem i oddělení účtů. Každá nová cesta k zápisu má projít společnou politikou a schválením přesné verze.
 - Fáze 3 · Testuj velikost jednoho řádku i celou transakci D1 včetně selhání uprostřed. Přesměrování a další pokusy počítej před voláním. Při změně modelů ověř i jejich sazby v `src/store.js`. Rozlišuj odhad účtu, měření CPU testovacího procesu a účtovanou spotřebu Workeru.
+- Fáze 3 · Měř zvlášť nahrání a náhled velké přílohy. Ověř dostupnost dekodéru v místním Workerd, verze Node v testech může používat jinou cestu.

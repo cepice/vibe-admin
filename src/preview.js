@@ -32,7 +32,14 @@ export async function previewFile(site, path, gh, proposal, version) {
     if (change.content === null) return missing();
     body = change.content;
   } else if (change?.base64) {
-    body = Uint8Array.from(atob(change.base64), c => c.charCodeAt(0));
+    if (typeof Uint8Array.fromBase64 === "function") {
+      body = Uint8Array.fromBase64(change.base64);
+    } else {
+      // Starší prostředí bez přímého dekodéru. Nevytváříme mezilehlé pole znaků.
+      const bytes = atob(change.base64);
+      body = new Uint8Array(bytes.length);
+      for (let i = 0; i < bytes.length; i++) body[i] = bytes.charCodeAt(i);
+    }
   } else {
     if (change?.restoreSha === null) return missing();
     const ref = change ? proposal.restore : proposal?.base;

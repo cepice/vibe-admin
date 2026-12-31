@@ -973,6 +973,22 @@ test("3.6 dva weby sdílí jeden běh ručních sond",async t=>{
 });
 
 if (process.env.VIBE_BENCH === "1") {
+  test("Měření náhledu přílohy 5 MiB", async () => {
+    const {previewFile} = await import("../src/preview.js");
+    const path = "assets/a.png";
+    const site = {webDirs:["assets"], extensions:["png"]};
+    const bytes = Buffer.alloc(5242880, 255);
+    const proposal = {changes:[{path, base64:bytes.toString("base64")}]};
+    const samples = [];
+    for (let i = 0; i < 6; i++) {
+      const start = process.cpuUsage();
+      const response = await previewFile(site, path, null, proposal, "after");
+      const cpu = process.cpuUsage(start);
+      if (i) samples.push((cpu.user + cpu.system) / 1000);
+      assert.deepEqual(Buffer.from(await response.arrayBuffer()), bytes);
+    }
+    console.log("Medián CPU náhledu v Node (ms)", samples.sort((a,b) => a-b)[2]);
+  });
   for (const [label,bytes,upload] of [["text",300000,false],["text",524288,false],["PNG",300000,true],["PNG",5242880,true]]) {
     test("Měření "+label+" "+bytes,async t=>{
       const s=setup(t,{[page]:"Praha"+"a".repeat(bytes-5)});
@@ -1031,4 +1047,15 @@ test("3.5 stejné hledání a náhrada pro tři modely, srovnání nákladů na 
     });
   }
   assert.deepEqual(costs,[195.4565,104.5465,369.0825]);
+});
+
+test("3.3 náhled PNG zachová bajty bez převodu přes iterátor znaků", async t => {
+  const s = setup(t);
+  const bytes = readFileSync("public/icon-192.png");
+  const {path, proposal} = await s.api("upload", {filename:"foto.png", data:bytes.toString("base64")});
+  const from = t.mock.method(Uint8Array, "from");
+  const response = await preview(s, path, "?id="+proposal.id+"&version=after");
+  assert.equal(response.status, 200);
+  assert.deepEqual(Buffer.from(await response.arrayBuffer()), bytes);
+  assert.equal(from.mock.calls.some(c => typeof c.arguments[0] === "string"), false);
 });

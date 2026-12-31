@@ -28,3 +28,7 @@ GPT OSS vychází přibližně na 550 tisíc vstupních tokenů bez výstupu. Ge
 Příkaz `VIBE_BENCH=1 npm test -- --test-name-pattern=Měření` měří CPU procesu Node 24 včetně simulovaných služeb, serializace a místní SQLite. Medián pěti pokusů po zahřátí v pracovním prostředí vyšel pro text 300 000 B na 19,2 ms, pro 512 KiB na 25,6 ms, pro testovací přílohu 300 000 B na 11,1 ms a pro 5 MiB na 163,1 ms. Příloha je syntetická s hlavičkou PNG. V lokálním Workerd s D1 prošlo vytvoření, načtení a zamítnutí obou velikostí přílohy. Chromium zmenšilo JPEG 3840 × 2160 na 1920 × 1080.
 
 CPU účtované Cloudflare nelze z těchto hodnot odvodit. Před ostrým provozem po schválení majitelem ověř CPU na zkušebním webu, zejména přílohy a velké dávky. U největšího návrhu zůstává riziko paměti i CPU. Při překročení limitu bude třeba rozdělit přenos na menší požadavky.
+
+### Náhled přílohy · 31. 12. 2026
+
+Samostatné měření vytvoření odpovědi pro 5 MiB syntetických dat bez D1 a přenosu ukázalo v Node 24 pokles mediánu z 496 na 30 ms CPU. V sadě měření výše vyšel další běh na 53 ms. Test porovnává i celý výsledek po bajtech mimo měřený úsek. Node zde používá náhradní smyčku s předem přiděleným polem. Lokální Workerd s datem kompatibility projektu podporuje přímo [Uint8Array.fromBase64](https://tc39.es/ecma262/multipage/indexed-collections.html#sec-uint8array.frombase64) a pro 5 MiB vrátil HTTP 200. [Limit CPU Workers Free](https://developers.cloudflare.com/workers/platform/limits/) 10 ms pro celý požadavek zůstává v produkci neověřený.
