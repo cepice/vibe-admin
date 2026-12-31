@@ -76,6 +76,9 @@
     const site = currentSite();
     if (!site) return;
     siteNameEl.textContent = site.name;
+    const banner = document.getElementById("maintenance");
+    banner.textContent = [state.me.message, (site.readonly || state.me.readonly) && "Web je jen pro čtení."].filter(Boolean).join(" ");
+    banner.hidden = !banner.textContent;
     if (site.url) {
       siteLinkEl.href = site.url;
       siteLinkEl.textContent = site.url.replace(/^https?:\/\//, "");
@@ -1113,7 +1116,7 @@
     status.textContent = "Načítám…";
     list.innerHTML = "";
     try {
-      const res = await fetch("/api/models");
+      const res = await fetch("/api/models?" + siteQuery());
       const d = await res.json();
       const h = d.health || {};
       updateModelOptions(d.models);
@@ -1168,6 +1171,8 @@
   fetch("/api/me").then((r) => (r.ok ? r.json() : null)).then((me) => {
     if (!me) return;
     state.me = me;
+    document.getElementById("manage").hidden = !me.owner;
+    if (me.owner && !me.sites.length) return location.assign("/sprava.html");
     if (!me.geminiEnabled) prefProvider.querySelector('[value="gemini"]')?.remove();
     state.prefs = loadPrefs();
     state.eta = me.eta || {};

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { readdirSync, readFileSync } from "node:fs";
 import worker from "../src/index.js";
-import { SITES, USERS } from "../src/config.js";
+import { SITES, USERS } from "./fixtures.js";
 
 const page = "kontakt.html";
 const base = "a".repeat(40), next = "b".repeat(40), past = "c".repeat(40);
@@ -65,6 +65,14 @@ function setup(t, files = { [page]: "Praha" }) {
       return response;
     } },
   };
+  db.prepare("INSERT INTO sites VALUES ('demo',1,?)").run(JSON.stringify(site));
+  db.exec("INSERT INTO users(email,owner) VALUES ('owner',1)");
+  state.member = (email,role="editor") => {
+    db.prepare("INSERT OR IGNORE INTO users(email) VALUES (?)").run(email);
+    db.prepare("INSERT OR REPLACE INTO memberships VALUES (?,'demo',?)").run(email,role);
+  };
+  state.member(user);
+  state.configure = patch => db.prepare("UPDATE sites SET config=?").run(JSON.stringify({...site,...patch}));
   state.env = env;
   state.db = db;
   t.after(() => db.close());
@@ -415,8 +423,7 @@ test("1.1 přepis existujícího velkého souboru výřezem je zakázán", async
 
 test("1.2 různí uživatelé mají nezávislé návrhy, druhý nesmí přepsat první", async t => {
   const s = setup(t);
-  USERS.druhy = ["demo"];
-  t.after(() => delete USERS.druhy);
+  s.member("druhy");
   const a = await s.propose(replace());
   s.env.AI.run = async (_, { messages }) => messages.at(-1).role === "tool" ? text("Hotovo.") : tools(write("Zlín"), save);
   const { proposal:b } = await s.api("chat", { message:"Změň město" }, "druhy");
@@ -471,8 +478,7 @@ test("návrat nepřepíše kořenové soubory vývojových nástrojů", async t 
 
 test("vypršení platnosti zabrání zápisu a jiný uživatel nemůže potvrdit", async t => {
   const s = setup(t);
-  USERS.druhy = ["demo"];
-  t.after(() => delete USERS.druhy);
+  s.member("druhy");
   const p = await s.propose(replace());
   assert.ok((await s.api("confirm",{id:p.id},"druhy")).error);
   const later = Date.now()+3601000;
@@ -588,17 +594,13 @@ for (const path of ["assets/a.php","assets/a.php.jpg","assets/.github/main.html"
 test("2.2 po změně pravidel webu se starý návrh nesmí potvrdit", async t => {
   const s = setup(t);
   const p = await s.propose(replace());
-  const old = SITES.demo.extensions;
-  t.after(()=>SITES.demo.extensions=old);
-  SITES.demo.extensions = ["css"];
+  s.configure({extensions:["css"]});
   assert.ok((await s.confirm(p)).error);
   assert.equal(s.commits,0);
 });
 
 function admin(t,s) {
-  USERS.spravce = ["demo"];
-  t.after(()=>delete USERS.spravce);
-  s.env.SITE_ADMINS = { demo:["spravce"] };
+  s.member("spravce","admin");
 }
 for (const html of ['<script src="https://external.invalid/a.js"></script>','<iframe src="/x"></iframe>','<form action="https://other.invalid"><button>OK</button></form>','<meta http-equiv="refresh" content="2">']) {
   test("2.2 pouze správce schválí přesnou verzi – "+html.split(" ")[0], async t => {
@@ -672,9 +674,7 @@ for (const route of ["upload","revert","tag","zip","verify","models/refresh","ch
   test("2.5 denní limit webu zastaví před voláním služby – "+route, async t => {
     const s = setup(t);
     const site = SITES.demo;
-    const old = site.dailyBudget;
-    t.after(()=>site.dailyBudget=old);
-    site.dailyBudget = 0;
+    s.configure({dailyBudget:0});
     const args = {sha:base, message:"Ahoj",filename:"ukazka.jpg",data:btoa("text")};
     const r = await s.api(route==="zip" ? "zip?site=demo" : route,route==="zip"?null:args);
     assert.equal(r.status,429);
@@ -737,8 +737,7 @@ test("2.5 vybraný obsah z náhledu předáváme odděleně od zadání", async 
 test("2.3 cizí verze ani nečitelný soubor nezpřístupní neúplný diff", async t=>{
   const s=setup(t);
   const p=await s.propose(replace());
-  USERS.jiny=["demo"];
-  t.after(()=>delete USERS.jiny);
+  s.member("jiny");
   const path="diff?site=demo&id="+p.id+"&path="+page;
   assert.ok((await s.api(path,null,"jiny")).error);
   s.readFails=true;
@@ -772,7 +771,7 @@ test("2.2 neplatná změna uploadu při potvrzení a odebrání role správce",a
   admin(t,s);
   const q=await s.propose(write("<script></script>"));
   assert.ok((await s.api("approve",{id:q.id},"spravce")).ok);
-  s.env.SITE_ADMINS={};
+  s.member("spravce");
   assert.ok((await s.confirm(q)).error);
   assert.equal(s.commits,0);
 });
@@ -965,9 +964,8 @@ test("3.6 i první chyba zavede pauzu, kontrola ji neobchází",async t=>{
 test("3.6 dva weby sdílí jeden běh ručních sond",async t=>{
   const s=setup(t);
   const id=Object.keys(USERS)[0];
-  SITES.other={...SITES.demo};
-  USERS[id].push("other");
-  t.after(()=>{delete SITES.other;USERS[id].pop()});
+  s.db.prepare("INSERT INTO sites VALUES ('other',1,?)").run(JSON.stringify({...SITES.demo,repo:"test/other"}));
+  s.db.prepare("INSERT INTO memberships VALUES (?,'other','editor')").run(id);
   await Promise.all(["demo","other"].map(site=>s.api("models/refresh",{site})));
   assert.equal(s.ai.length,3);
 });
@@ -1010,9 +1008,7 @@ if (process.env.VIBE_BENCH === "1") {
 
 test("3.5 při vyčerpání rozpočtu nezkoušet ani sondy a neoznačit model za vadný",async t=>{
   const s=setup(t);
-  const old=SITES.demo.dailyNeurons;
-  t.after(()=>SITES.demo.dailyNeurons=old);
-  SITES.demo.dailyNeurons=0;
+  s.configure({dailyNeurons:0});
   assert.match((await s.chat()).error,/rozpočet/);
   assert.equal((await s.api("models/refresh",{})).status,429);
   assert.equal(s.ai.length,0);
@@ -1024,8 +1020,7 @@ test("3.4 prošlý obsah se uklidí i při novém nahrání bez chatu",async t=>
   await s.propose(replace());
   const later=Date.now()+3601000;
   t.mock.method(Date,"now",()=>later);
-  USERS.druhy=["demo"];
-  t.after(()=>delete USERS.druhy);
+  s.member("druhy");
   const data=readFileSync("public/icon-192.png").toString("base64");
   await s.api("upload",{filename:"foto.png",data},"druhy");
   assert.equal(s.db.prepare("SELECT count(*) n FROM proposals").get().n,1);
@@ -1058,4 +1053,86 @@ test("3.3 náhled PNG zachová bajty bez převodu přes iterátor znaků", async
   assert.equal(response.status, 200);
   assert.deepEqual(Buffer.from(await response.arrayBuffer()), bytes);
   assert.equal(from.mock.calls.some(c => typeof c.arguments[0] === "string"), false);
+});
+
+test("4.1 správu smí měnit jen majitel a vypnutí platí při příštím požadavku",async t=>{
+  const s=setup(t);
+  const edit={kind:"user",id:Object.keys(USERS)[0],enabled:false,roles:{}};
+  assert.equal((await s.api("admin",edit)).status,403);
+  assert.ok((await s.api("admin",edit,"owner")).ok);
+  assert.equal((await s.api("me")).status,401);
+  assert.equal(s.db.prepare("SELECT actor FROM audit_log ORDER BY id DESC").get().actor,"owner");
+});
+
+test("4.2 odstávka zastaví změny před GitHubem i AI",async t=>{
+  const s=setup(t);
+  assert.ok((await s.api("admin",{kind:"system",message:"Pauza",readonly:true},"owner")).ok);
+  assert.equal((await s.api("me")).message,"Pauza");
+  assert.equal((await s.api("tag",{})).status,423);
+  assert.equal((await s.api("chat",{message:"test"})).status,423);
+  assert.equal(s.requests.length,0);
+});
+
+test("4.1 editor se schvalováním potřebuje správce i pro text",async t=>{
+  const s=setup(t);
+  const edit={kind:"user",id:Object.keys(USERS)[0],enabled:true,roles:{demo:"review"}};
+  assert.ok((await s.api("admin",edit,"owner")).ok);
+  const p=await s.propose(replace());
+  assert.equal((await s.confirm(p)).status,403);
+  assert.ok((await s.api("approve",{id:p.id},"owner")).ok);
+  assert.ok((await s.confirm(p)).committed);
+});
+
+test("4.2 vypínač i modely jsou oddělené podle webu",async t=>{
+  const s=setup(t);
+  const config={...SITES.demo,repo:"test/other",workflow:"deploy-cf.yml",models:[models[2]],readonly:true};
+  assert.ok((await s.api("admin",{kind:"site",id:"other",enabled:true,config},"owner")).ok);
+  assert.equal((await s.api("tag",{site:"other"})).status,403);
+  assert.equal((await s.api("tag",{site:"other"},"owner")).status,423);
+  assert.deepEqual((await s.api("models?site=other",null,"owner")).models,[models[2]]);
+  assert.ok((await s.api("tag",{})).ok);
+});
+
+test("4.5 záloha před rizikovým zápisem odkazuje na původní verzi",async t=>{
+  const s=setup(t);
+  const p=await s.propose(write("<script></script>"));
+  await s.api("approve",{id:p.id},"owner");
+  assert.ok((await s.confirm(p)).committed);
+  const tag=s.requests.findIndex(r=>r.path==="git/refs");
+  assert.ok(tag>=0 && tag<s.requests.findIndex(r=>r.path.startsWith("git/refs/")));
+  assert.equal(s.requests[tag].body.sha,base);
+});
+
+test("4.3 šablony průvodce odpovídají šablonám v repozitáři",()=>{
+  for (const file of ["deploy-cf.yml","deploy-ftp.yml"])
+    assert.deepEqual(readFileSync("templates/"+file),readFileSync("public/workflows/"+file));
+});
+
+test("4.1 odebrání přístupu nesmí po návratu obnovit starý souhlas",async t=>{
+  const s=setup(t);
+  const p=await s.propose(write("<script></script>"));
+  await s.api("approve",{id:p.id},"owner");
+  const user={kind:"user",id:Object.keys(USERS)[0],roles:{demo:"editor"}};
+  await s.api("admin",{...user,enabled:false},"owner");
+  await s.api("admin",{...user,enabled:true},"owner");
+  assert.ok((await s.confirm(p)).error);
+  assert.equal(s.commits,0);
+});
+
+test("4.2 neplatná role ani zápis do cizího webu nezmění audit a oprávnění",async t=>{
+  const s=setup(t);
+  const user={kind:"user",id:Object.keys(USERS)[0],enabled:true};
+  for (const roles of [{demo:"owner"},{unknown:"admin"}]) {
+    assert.ok((await s.api("admin",{...user,roles},"owner")).error);
+  }
+  assert.equal(s.db.prepare("SELECT count(*) n FROM audit_log").get().n,0);
+  assert.equal((await s.api("me")).sites[0].admin,false);
+});
+
+test("4.2 omezený web nepoužije vlastní klíč ani jiný model",async t=>{
+  const s=setup(t);
+  s.configure({models:[models[2]]});
+  await s.api("chat",{message:"Ahoj",prefs:{apiKey:"jen-testovaci",provider:"openai",model:models[0]}});
+  assert.deepEqual(s.ai.map(c=>c.model),[models[2]]);
+  assert.ok(!s.requests.some(r=>r.url.hostname.includes("openai")));
 });

@@ -16,7 +16,7 @@ GitHub repo webu  ──►  GitHub Action  ──►  hosting (FTP/FTPS nebo Cl
 
 ## Funkce
 
-- **Multi-web admin** – jeden Worker pro víc webů; po přihlášení Googlem vidí uživatel jen weby, které mu v `src/config.js` patří (`USERS`).
+- **Multi-web admin** – jeden Worker pro víc webů; po přihlášení Googlem vidí uživatel jen weby, které mu patří podle členství v D1.
 - **Chat s AI** – česky, s proudícím průběhem („Čtu index.html…“, „Upravuji…“), časomírou a odhadem doby úpravy z historie.
 - **Návrh před uložením** ukazuje seznam souborů, rozbalitelný celý rozdíl a izolovaný náhled před a po. Rizikové změny potřebují nejdřív schválení správce, potom potvrzení autora.
 - **Historie změn a návrat** ukazuje commity a umožňuje připravit návrh obnovy spravovaných cest.
@@ -44,7 +44,7 @@ GitHub repo webu  ──►  GitHub Action  ──►  hosting (FTP/FTPS nebo Cl
 ### 1. Repo webu + deploy Action
 Nahraj obsah statického webu do privátního repa (větev `main`). Do repa zkopíruj jednu ze šablon:
 - `templates/deploy-ftp.yml` → `.github/workflows/deploy-ftp.yml` (FTP/FTPS; do GitHub Secrets přidej `FTP_HOST`, `FTP_USER`, `FTP_PASSWORD`, `FTP_DIR`),
-- `templates/deploy-cf.yml` → `.github/workflows/deploy-cf.yml` (Cloudflare static assets; secret `CLOUDFLARE_API_TOKEN` = token s právem Workers Scripts: Edit).
+- `templates/deploy-cf.yml` → `.github/workflows/deploy-cf.yml` (Cloudflare static assets; secrets `CLOUDFLARE_ACCOUNT_ID` a `CLOUDFLARE_API_TOKEN` = token s právem Workers Scripts: Edit).
 
 Ověř, že push do `main` web opravdu nasadí (Actions → Run workflow / zelená fajfka).
 
@@ -72,13 +72,14 @@ V soukromé konfiguraci Wrangleru doplň následující hodnoty. Do veřejného 
 - `d1_databases[0].database_id` (z předchozího kroku),
 - `routes` – admin adresa (doména musí být ve tvém Cloudflare účtu),
 - `vars.TEAM_DOMAIN` ve tvaru `https://tym.cloudflareaccess.com` bez koncového lomítka a `vars.POLICY_AUD` z nastavení Access aplikace. Pro jednu aplikaci použij řetězec, pro víc aplikací objekt podle hostitele, například `{"prvni.invalid":"aud-prvni","druhy.invalid":"aud-druhe"}`. Nepoužívej společný seznam publik pro různé aplikace.
-- `vars.SITE_ADMINS` jako objekt, například `{"demo":["spravce@example.invalid"]}`. Uživatel musí mít web zároveň v `USERS` a povolený v Access. Bez správce nelze rizikový návrh zveřejnit. Skutečné hodnoty udržuj v soukromé kopii mimo veřejné repo.
+- Přístup řídí D1. Před nasazením připrav soukromá data podle [postupu pro majitele](docs/RUNBOOK.md).
 - Před prvním nasazením připrav Access a weby podle kroků 5 a 6. Zkontroluj i konkrétní informace pro klienty v `public/udaje.html`.
 
 Následující příkazy jsou pro majitele po kontrole účtu a schválení nasazení. Před nasazením aplikuj [migraci D1](https://developers.cloudflare.com/d1/reference/migrations/). Při aktualizaci zachovej stávající secrets.
 
 ```bash
 npx wrangler d1 migrations apply ADMIN_DB --remote
+# Po 0004 nejprve vlož vlastníka a ověř členství podle RUNBOOK.md.
 npx wrangler deploy
 npx wrangler secret put GH_TOKEN          # fine-grained token z kroku 2
 npx wrangler secret put GEMINI_API_KEY    # z kroku 3 (nepovinné)
@@ -93,16 +94,14 @@ Zero Trust → Access → Applications → Add an application → **Self-hosted*
 Worker ověřuje [Access JWT](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/authorization-cookie/validating-json/) i před vydáním souborů aplikace. Kontroluje podpis pomocí veřejných klíčů týmu, vydavatele, publikum, expiraci a případné nbf. Čte pouze ověřený e-mail. Chybějící konfigurace nebo neplatný token znamenají HTTP 401. Zachovej `run_worker_first: true`, vypnuté `workers_dev` i `preview_urls` a Access na všech adresách.
 
 ### 6. Weby a uživatelé
-V soukromé kopii `src/config.js` uprav `SITES` a `USERS`. Pro každý web nastav samostatné repo, větev, URL, pravidla, `webDirs`, `webFiles`, `extensions`, `uploadDir`, kontrolní texty a `dailyBudget`. Historie a ZIP zahrnují celé repo. Nedávej do něj tajné údaje ani data jiného zákazníka.
-
-Otevři admin adresu, přihlas se Googlem a vyzkoušej: krátký dotaz, úpravu (ukáže se návrh → Potvrdit), Historii a Náhled.
+Po migraci 0004 založ jediný účet majitele v D1. Podrobnosti k importu starší konfigurace, kontrolám a zálohám jsou v [provozní příručce](docs/RUNBOOK.md). Do veřejného repa nepatří údaje zákazníků. K dispozici je [návod pro klienta](docs/KLIENT.md).
 
 ## Přidání dalšího webu
-1. Repo webu + Action + FTP/Cloudflare secrets (jako v kroku 1) a ověřený deploy.
-2. V `src/config.js` přidat web do `SITES` a e-maily do `USERS`.
-3. Token `GH_TOKEN` musí mít mezi vybranými repy i nový web.
-4. Když má web vlastní admin adresu: přidat ji do `routes` a vytvořit pro ni Access aplikaci (policy s e-maily).
-5. `npx wrangler deploy`.
+
+1. V sekci **Správa → Weby** vyplň samostatný repozitář a živou adresu. Historie a ZIP zahrnují celé repo. Používej stálý identifikátor pro jediného zákazníka.
+2. Vyber šablonu, vygeneruj ji pro správnou větev a po kontrole vlož do repa webu. Nastav secrets, přístup tokenu a ověř přístup průvodcem. Živý web se kontroluje metodou HEAD. Právo zápisu posuď u tokenu ručně.
+3. Nastav povolené soubory, modely a limity, aktivuj web. Prázdný seznam modelů povolí dostupné modely a vlastní klíče, výběr omezí chat na označené serverové modely.
+4. V Access povol e-mail a v panelu přiděl uživateli roli na jednotlivých webech. Změny platí při dalším požadavku bez nového nasazení. Nová adresa samotného adminu potřebuje vlastní route a Access aplikaci.
 
 ## Návrhy a přechod na Fázi 3
 
@@ -134,7 +133,7 @@ Otevři admin adresu, přihlas se Googlem a vyzkoušej: krátký dotaz, úpravu 
 ### Bezpečnost
 - `GH_TOKEN`, `GEMINI_API_KEY` jsou Workers secrets – nikdy ne v repu. `.dev.vars` je v `.gitignore`.
 - FTP/SFTP údaje jsou jen v GitHub Secrets daného webu; klient je nikdy nevidí.
-- Každý POST vyžaduje stejný Origin, `Sec-Fetch-Site: same-origin` a JSON do 256 KiB, u nahrávání do 7 MiB včetně base64. Prohlížeč bez těchto hlaviček zápis neprovede.
+- Každý POST z prohlížeče vyžaduje stejný Origin, `Sec-Fetch-Site: same-origin` a JSON do 256 KiB, u nahrávání do 7 MiB včetně base64. Prohlížeč bez těchto hlaviček zápis neprovede.
 - Nahrávání do 5 MiB s jednou příponou jpg, jpeg, png, webp, avif, gif, ico nebo pdf. Ověřují se úvodní bajty a povolená cesta. SVG je zakázané. Kontrola nenahrazuje antivir. Jeden návrh smí mít do 24 souborů a 20 MiB po serializaci.
 - Změny skriptů, stránek s aktivním obsahem, formuláři, rámci nebo možným přesměrováním se kontrolují konzervativně včetně starších značek. Správce otevře **Historie → Ke schválení** a zkontroluje celý rozdíl. Schválí konkrétní verzi. Autor použije **Ověřit schválení** a **Potvrdit změnu**. Úprava schválení ruší.
 - Místní limity na web za kalendářní minutu jsou 8 nahrání, 3 obnovy, 3 zálohy, 3 stažení ZIP, 40 kontrol nasazení, 1 kontrola modelů, 12 zpráv a 12 potvrzení. Sdílený denní počet těchto požadavků je standardně 500 podle UTC. I neúspěšný pokus může odečíst požadavek. Tyto limity nezaručují dostupnost kvót poskytovatelů.
@@ -146,6 +145,8 @@ V Nastavení uvidíš odhad zbývající kvóty Workers AI na účtu a na webu. 
 ### API endpointy
 | metoda | cesta | co dělá |
 |---|---|---|
+| GET/POST | `/api/admin` | správa a export CSV pro majitele |
+| POST | `/api/monitor` | samostatné Access publikum a servisní token |
 | GET | `/api/me` | e-mail, seznam webů, odhad doby úprav |
 | POST | `/api/chat` | stream (NDJSON): stavy + výsledek / návrh změny |
 | GET | `/api/proposal?site=` | aktuální návrh přihlášeného uživatele |
@@ -165,7 +166,7 @@ V Nastavení uvidíš odhad zbývající kvóty Workers AI na účtu a na webu. 
 
 ## Struktura projektu
 ```
-src/config.js       weby + uživatelé (jediná věc, kterou měníš při přidání webu)
+src/management.js   správa účtu, audit, monitoring
 src/auth.js     ověření Access, POST a rozpočty
 src/policy.js       povolené cesty, přílohy a rizika
 src/preview.js      izolovaný náhled a výběr prvku

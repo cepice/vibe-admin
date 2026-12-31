@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="cs"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Správa účtu</title><link rel="stylesheet" href="/sprava.css">
+<script type="module" src="/sprava.js"></script></head>
+<body><main>
+<a href="/">← Zpět do chatu</a>
+<h1>Správa účtu</h1>
+<p id="status" role="status">Načítám…</p>
+<div id="panel" hidden>
+<section><h2>Provoz webů</h2><p>Odhad spotřeby AI a chyby za posledních 24 hodin.</p><div id="health"></div></section>
+<details><summary>Údržba všech webů</summary>
+<form id="system"><label><input type="checkbox" name="readonly"> Pouze čtení</label>
+<label>Zpráva pro klienty<textarea name="message" maxlength="500"></textarea></label>
+<button>Uložit údržbu</button></form></details>
+<details><summary>Weby a průvodce přidáním</summary>
+<label>Vyberte web<select id="sites"></select></label>
+<form id="site">
+<label>Identifikátor webu<input name="id" required pattern="[a-z][a-z0-9\-]{0,62}"></label>
+<label><input name="enabled" type="checkbox"> Web je aktivní</label>
+<label><input name="readonly" type="checkbox"> Pouze čtení</label>
+<label>Název<input name="name" required></label>
+<label>Živá adresa s https://<input name="url" type="url" required></label>
+<label>Repozitář (vlastník/název)<input name="repo" required></label>
+<label>Větev<input name="branch" required></label>
+<label>Soubor workflow<input name="workflow" list="templates"></label>
+<datalist id="templates"><option>deploy-cf.yml</option><option>deploy-ftp.yml</option></datalist>
+<button type="button" id="inspect">Prověřit přístup a živý web</button><output id="result"></output>
+<button type="button" id="generate">Vytvořit workflow</button>
+<pre id="yaml"></pre>
+<p>Vložte soubor do .github/workflows/ v repozitáři webu. Doplňte secrets uvedené v šabloně, u Cloudflare i secret CLOUDFLARE_ACCOUNT_ID. Přidejte repo k tokenu, ověřte Access policy a přidělte role.</p>
+<label>Pravidla pro AI<textarea name="rules"></textarea></label>
+<p>Seznamy pište po jednom na řádek. Kořen označte tečkou.</p>
+<label>Povolené přípony<textarea name="extensions"></textarea></label>
+<label>Složky<textarea name="webDirs"></textarea></label>
+<label>Další soubory v kořeni<textarea name="webFiles"></textarea></label>
+<label>Složka pro přílohy<input name="uploadDir" required></label>
+<label>Kontrolní texty<textarea name="checkTexts"></textarea></label>
+<label>Požadavky za den<input type="number" min="0" name="dailyBudget" required></label>
+<label>Neurony za den<input type="number" min="0" max="10000" name="dailyNeurons" required></label>
+<fieldset id="models"><legend>Povolené modely</legend></fieldset>
+<p>Prázdný výběr ponechá všechny včetně vlastního klíče.</p>
+<button>Uložit web</button></form></details>
+<details><summary>Uživatelé a role</summary>
+<label>Vyberte uživatele<select id="users"></select></label>
+<form id="user"><label>E-mail v Access<input name="id" type="email" required></label>
+<label><input name="enabled" type="checkbox"> Přístup povolen</label>
+<div id="roles"></div><button>Uložit uživatele</button></form></details>
+<details><summary>Historie změn</summary>
+<form id="filter"><label>Identifikátor webu nebo e-mail<input name="target"></label><button>Filtrovat</button></form>
+<a id="export">Stáhnout zobrazené záznamy CSV</a><div id="audit"></div><button id="next">Starší záznamy</button>
+</details></div></main></body></html>

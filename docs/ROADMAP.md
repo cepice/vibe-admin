@@ -71,16 +71,17 @@ Kontrola zdrojů 30. 12. 2026. Kvůli [konzistenci KV](https://developers.cloudf
 - [ ] Po souhlasu majitele ověřit účtovaný čas CPU na Workers Free a reálnou úspěšnost modelů. Místní měření a simulované odpovědi tyto hodnoty neprokazují.
 
 ## Fáze 4 · Následná správa, priorita majitele
+Stav implementace v PR. Šablony nejsou aktivované. Živé kontroly, externí upozornění, přístup k nastavení GitHubu a produkční obnovu popisuje [provozní příručka](RUNBOOK.md). Zaškrtnutí značí připravený kód či dokumentaci.
 
-- [ ] **4.1** Přesunout weby a uživatele z config.js do D1 s verzovanými migracemi. Navázat na Fázi 3. Tabulky sites, users, memberships, proposals, audit_log, ai_usage, feedback, site_notes, health_checks, tickets a settings. Role superadmin (majitel), správce webu, editor a editor se schvalováním. Otestovat hranice rolí mezi weby.
-- [ ] **4.2** V panelu přidat, upravit a vypnout web i uživatele bez nasazení. Nastavit pravidla, povolené soubory, limity a modely každého webu.
-- [ ] **4.2** Audit kdo, kdy, co a z čeho na co s filtrem a exportem CSV. Zobrazit spotřebu AI, chyby a poslední nasazení všech webů. Režim jen pro čtení pro systém i jednotlivý web, klientská hláška o údržbě.
-- [ ] **4.3** Průvodce novým webem prověří repo, oprávnění, workflow a živou adresu. Vygeneruje workflow a seznam ručních kroků včetně secrets a Access policy.
-- [ ] **4.4** Plánovaný GitHub Actions workflow pro dostupnost, SSL, platnost domény, rozbité odkazy, Lighthouse a expiraci tokenů. Výsledky posílat přes Access service token do adminu bez veřejného přijímacího endpointu. Řešit vynechané běhy a vypnutí plánu ve veřejném repu po 60 dnech bez aktivity.
-- [ ] **4.4** Po ověření podmínek a možností odesílání vybrat upozornění e-mailem přes Cloudflare Email Routing nebo přes Telegram či Discord webhook. Nezveřejnit údaje webů ani v logu Actions.
-- [ ] **4.5** Automatický tag před rizikovou změnou a týdně. D1 Time Travel a pravidelný export D1 do privátního repa s omezeným přístupem. Popsat obnovu, jednou ji vyzkoušet na oddělených datech a zaznamenat výsledek.
+- [x] **4.1** Přesunout weby a uživatele z config.js do D1 s verzovanými migracemi. Navázat na Fázi 3. Tabulky sites, users, memberships, proposals, audit_log, ai_usage, feedback, site_notes, health_checks, tickets a settings. Role superadmin (majitel), správce webu, editor a editor se schvalováním. Otestovat hranice rolí mezi weby.
+- [x] **4.2** V panelu přidat, upravit a vypnout web i uživatele bez nasazení. Nastavit pravidla, povolené soubory, limity a modely každého webu.
+- [x] **4.2** Audit kdo, kdy, co a z čeho na co s filtrem a exportem CSV. Zobrazit spotřebu AI, chyby a poslední nasazení všech webů. Režim jen pro čtení pro systém i jednotlivý web, klientská hláška o údržbě.
+- [x] **4.3** Průvodce novým webem prověří repo, oprávnění, workflow a živou adresu. Vygeneruje workflow a seznam ručních kroků včetně secrets a Access policy.
+- [x] **4.4** Plánovaný GitHub Actions workflow pro dostupnost, SSL, platnost domény, rozbité odkazy, Lighthouse a expiraci tokenů. Výsledky posílat přes Access service token do adminu bez veřejného přijímacího endpointu. Řešit vynechané běhy a vypnutí plánu ve veřejném repu po 60 dnech bez aktivity.
+- [x] **4.4** Po ověření podmínek a možností odesílání vybrat upozornění e-mailem přes Cloudflare Email Routing nebo přes Telegram či Discord webhook. Nezveřejnit údaje webů ani v logu Actions.
+- [x] **4.5** Automatický tag před rizikovou změnou a týdně. D1 Time Travel a pravidelný export D1 do privátního repa s omezeným přístupem. Popsat obnovu, jednou ji vyzkoušet na oddělených datech a zaznamenat výsledek.
 - [ ] **4.6** Na PR testy, lint a `wrangler deploy --dry-run`. Nasazení z main jedině po schválení majitelem. Dependabot, CodeQL, secret scanning a push protection.
-- [ ] **4.6** docs/RUNBOOK.md pokryje únik tokenu, potíže s přihlášením, výpadek AI, rozbitý web a návrat verze Workeru. Přidat jednostránkový český návod pro klienta, CHANGELOG a aktuální README.
+- [x] **4.6** docs/RUNBOOK.md pokryje únik tokenu, potíže s přihlášením, výpadek AI, rozbitý web a návrat verze Workeru. Přidat jednostránkový český návod pro klienta, CHANGELOG a aktuální README.
 
 ## Fáze 5 · Klientská vylepšení v závazném pořadí
 

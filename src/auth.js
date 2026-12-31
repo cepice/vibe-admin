@@ -1,5 +1,5 @@
 import { createRemoteJWKSet, jwtVerify } from "jose";
-import { USERS, SITES } from "./config.js";
+
 
 // Jen tyto chyby mají text určený klientovi. Výjimky SDK ani těla odpovědí nelogujeme.
 export class PublicError extends Error {
@@ -17,8 +17,7 @@ export function failure(err) {
 
 const keys = new Map();
 export function isAdmin(env, site, email) {
-  const admins = env.SITE_ADMINS?.[site];
-  return Array.isArray(admins) && admins.includes(email) && USERS[email]?.includes(site);
+  return env.admins?.some(a => a.email === email && (a.owner || a.site === site));
 }
 export async function authenticate(request, env) {
   const { hostname } = new URL(request.url);
@@ -41,14 +40,23 @@ export async function authenticate(request, env) {
   }
   if (typeof email !== "string") return null;
   email = email.trim().toLowerCase();
-  if (!Object.hasOwn(USERS, email)) return null;
-  const sites = USERS[email].filter(id => Object.hasOwn(SITES, id)).map(id => ({ ...SITES[id], id }));
-  return sites.length ? { email, sites } : null;
+  const db = env.ADMIN_DB;
+  const account = await db?.prepare("SELECT owner FROM users WHERE email=? AND enabled=1").bind(email).first();
+  if (!account) return null;
+  const {results} = await db.prepare(`SELECT s.id,s.config,m.role FROM sites s
+    LEFT JOIN memberships m ON m.site=s.id AND m.email=?
+    WHERE s.enabled=1 AND (?=1 OR m.role IS NOT NULL) ORDER BY s.id`).bind(email,account.owner).all();
+  const sites = results.map(r => ({...JSON.parse(r.config),id:r.id,role:account.owner?"admin":r.role}));
+  if (!sites.length && !account.owner) return null;
+  env.admins = (await db.prepare(`SELECT u.email,u.owner,m.site FROM users u LEFT JOIN memberships m
+    ON u.email=m.email AND m.role='admin' WHERE u.enabled=1 AND (u.owner=1 OR m.role='admin')`).bind().all()).results;
+  const system = await db.prepare("SELECT value FROM settings WHERE id='system'").bind().first();
+  return {email, sites, owner:!!account.owner, system:JSON.parse(system?.value || "{}")};
 }
 
-export async function postBody(request, url) {
+export async function postBody(request, url, service=false) {
   const h = request.headers;
-  if (h.get("Origin") !== url.origin || h.get("Sec-Fetch-Site") !== "same-origin") {
+  if (!service && (h.get("Origin") !== url.origin || h.get("Sec-Fetch-Site") !== "same-origin")) {
     throw new PublicError("Otevřete admin v nové kartě a zkuste to znovu.", 403);
   }
   if (!/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(h.get("Content-Type")) || h.has("Content-Encoding")) {
@@ -92,4 +100,20 @@ export async function checkBudget(env, site, operation) {
     ).bind(site.id, scope, Math.floor(now/duration), max).run();
     if (result.meta.changes !== 1) throw exhausted;
   }
+}
+
+// Zvláštní aplikace Access pouze pro servisní token. Běžné přihlášení nestačí.
+export async function serviceRequest(request,env) {
+  const issuer=env.TEAM_DOMAIN, audience=env.MONITOR_AUD;
+  const token=request.headers.get("Cf-Access-Jwt-Assertion");
+  if (request.method!=="POST" || !token || !env.MONITOR_CLIENT_ID ||
+      typeof audience!=="string" || !audience.trim() ||
+      !/^https:\/\/[a-z0-9-]+\.cloudflareaccess\.com$/.test(issuer)) return false;
+  try {
+    if (!keys.has(issuer)) keys.set(issuer,createRemoteJWKSet(new URL(issuer+"/cdn-cgi/access/certs")));
+    const {payload}=await jwtVerify(token,keys.get(issuer),{
+      issuer,audience,algorithms:["RS256"],requiredClaims:["common_name","exp","sub"],
+    });
+    return payload.sub==="" && payload.common_name===env.MONITOR_CLIENT_ID;
+  } catch { return false; }
 }

@@ -32,6 +32,7 @@ export function proposalStore(env, site, email) {
       throw new PublicError("Návrh se nepodařilo načíst. Zkuste to za chvíli znovu.");
     }
     if (p.repo !== site.repo || p.branch !== (site.branch || "main")) throw new PublicError(conflict);
+    if (row.review && !p.view.risks.length) p.view.risks.push("Změnu musí schválit správce.");
     p.view.approved = !!row.approved_by && isAdmin(env, site.id, row.approved_by);
     return p;
   }
@@ -48,6 +49,7 @@ export function proposalStore(env, site, email) {
     const expires = now + TTL * 1000;
     const id = proposal.id;
     proposal.view.risks = validateChanges(site, proposal.changes);
+    if (site.role==="review") proposal.view.risks.push("Změnu musí schválit správce.");
     const review = proposal.view.risks.length ? 1 : 0;
     const value = JSON.stringify({ ...proposal, site: site.id, email, expires });
     if (new TextEncoder().encode(value).length > 20 * 1024 * 1024) throw new PublicError("Návrh je příliš velký. Rozdělte jej na části.");
@@ -82,6 +84,7 @@ export function proposalStore(env, site, email) {
     if (row.author !== email) requireAdmin();
     const proposal = await load(row);
     proposal.view.risks = validateChanges(site, proposal.changes);
+    if (row.review && !proposal.view.risks.length) proposal.view.risks.push("Změnu musí schválit správce.");
     return proposal;
   }
 
@@ -120,7 +123,9 @@ export function proposalStore(env, site, email) {
     if (row.state === "done") return receipt(row.commit_sha);
     const p = await load(row);
     if (p.view.incomplete || !p.changes.length) throw new PublicError("Nejprve dokončete návrh v chatu.");
-    if (validateChanges(site, p.changes).length && !p.view.approved) {
+    const activeContent = validateChanges(site,p.changes).length;
+    const risky = activeContent || p.restore || p.changes.some(c=>c.content===null);
+    if ((row.review || site.role==="review" || activeContent) && !p.view.approved) {
       throw new PublicError("Tuto verzi musí nejdřív schválit správce webu.", 403);
     }
     const head = await gh.head();
@@ -130,6 +135,7 @@ export function proposalStore(env, site, email) {
       if (p.repo !== site.repo || p.branch !== head.branch || p.base !== head.commitSha ||
           p.changes.some(c => c.blob !== (current.get(c.path) ?? null))) throw new PublicError(conflict);
       // Nejprve vytvořit nedostupný commit, pak rezervovat jeho SHA před posunem větve.
+      if (risky) await gh.createTag("zaloha-"+new Date().toISOString().slice(0,16).replace("T","-").replace(":","")+"-"+crypto.randomUUID().slice(0,8),head.commitSha);
       sha = await gh.prepare(head, p.changes, p.view.message);
       await change("UPDATE proposals SET state='publishing',commit_sha=? WHERE site=? AND author=? AND id=? AND state='draft' AND expires>?",
         sha, ...who, id, Date.now());

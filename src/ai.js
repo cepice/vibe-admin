@@ -68,7 +68,8 @@ export async function chat(site, body, env, email, emit) {
     .map(m => ({ role: m.role, text: m.text.slice(0, 1200) }));
   if (previous) history.push({ role: "assistant", text: "Rozpracovaný návrh: " + JSON.stringify(previous.view.files) });
   history.push({ role: "user", text: body.message.trim().slice(0, 4000) });
-  const chain = await modelChain(env, normalizePrefs(body.prefs));
+  const chain = (await modelChain(env, normalizePrefs(body.prefs))).filter(p => !site.models?.length || (!p.apiKey && site.models.includes(p.model)));
+  if (!chain.length && site.models?.length) throw new PublicError("Žádný povolený model není dostupný.");
   let work, reply, model, finished = false, steps = 0;
   // Nový poskytovatel začíná jen s uloženým návrhem a historií zpráv.
   for (const [position, provider] of chain.entries()) {
@@ -487,6 +488,7 @@ export async function refreshModelHealth(env,site) {
   const models=[...new Set([...cfg.gemini,...listed.filter(isChatGeminiModel)])].slice(0,7);
   const rows=[...current.gemini,...current.workersAi];
   const targets=[...models,...cfg.workersAi].filter(model=>{
+    if (site.models?.length && !site.models.includes(model)) return false;
     const row=rows.find(r=>r.model===model);
     return !row || (row.status!=="ok" && row.until<=now);
   });

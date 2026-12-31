@@ -1,0 +1,65 @@
+name: Soukromá kontrola webu
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 4 * * *'
+permissions:
+  contents: read
+concurrency:
+  group: kontrola-webu
+  cancel-in-progress: false
+jobs:
+  measure:
+    if: github.event.repository.private
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    outputs:
+      metrics: ${{ steps.check.outputs.metrics }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            monitor.py
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - id: check
+        run: python3 monitor.py
+        env:
+          SITE_URL: ${{ secrets.SITE_URL }}
+          TOKEN_UNTIL: ${{ vars.TOKEN_UNTIL }}
+          DOMAIN_UNTIL: ${{ vars.DOMAIN_UNTIL }}
+  report:
+    needs: measure
+    if: always() && github.event.repository.private
+    permissions: {}
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Předat výsledek přes Access
+        shell: bash
+        env:
+          METRICS: ${{ needs.measure.outputs.metrics }}
+          SITE: ${{ vars.SITE_ID }}
+          URL: ${{ secrets.MONITOR_URL }}
+          CLIENT: ${{ secrets.ACCESS_CLIENT_ID }}
+          KEY: ${{ secrets.ACCESS_CLIENT_SECRET }}
+        run: |
+          set -euo pipefail
+          send() {
+            curl -fsS --max-time 25 --proto '=https' -H "CF-Access-Client-Id: $CLIENT" -H "CF-Access-Client-Secret: $KEY" -H 'Content-Type: application/json' --data "$1" "$URL"
+          }
+          if [[ $(date -u +%u) == 7 ]]; then
+            send "$(jq -nc --arg site "$SITE" '{site:$site,backup:true}')" | jq -e '.ok == true' >/dev/null
+          fi
+          test -n "$METRICS"
+          send "$(jq -c --arg site "$SITE" '.site=$site' <<<"$METRICS")" | jq -e '.ok == true and .alert == false' >/dev/null
+      - name: Upozornit správce
+        if: failure() || needs.measure.result != 'success'
+        env:
+          WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
+        run: |
+          curl -fsS --max-time 15 --proto '=https' -H 'Content-Type: application/json' --data '{"content":"Kontrola webu nebo záloha selhala. Otevřete panel správce."}' "$WEBHOOK" >/dev/null

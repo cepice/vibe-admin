@@ -1,4 +1,5 @@
-import { authenticate, checkBudget, failure, isAdmin, postBody, PublicError } from "./auth.js";
+import { management, monitor, logTag, recordHealth } from "./management.js";
+import { serviceRequest, authenticate, checkBudget, failure, isAdmin, postBody, PublicError } from "./auth.js";
 import { textPath } from "./policy.js";
 import { previewFile } from "./preview.js";
 import { proposalStore } from "./proposals.js";
@@ -8,14 +9,20 @@ import { rateGate, logUsage, getUsage, etaFor, neuronBudget, startMeter } from "
 import { json } from "./http.js";
 
 export async function route(request, env, url) {
+  if (url.pathname==="/api/monitor") {
+    if (!await serviceRequest(request,env)) throw new PublicError("Přístup odepřen.",403);
+    return monitor(env,await postBody(request,url,true));
+  }
   const user = await authenticate(request, env);
   if (!user) return json({ error: "Nepřihlášeno" }, 401);
   const post = request.method === "POST";
   const body = post ? await postBody(request, url) : null;
+  if (url.pathname === "/api/admin" && (post || request.method==="GET")) return management(env,user,body,url);
   if (!url.pathname.startsWith("/api/")) return env.ASSETS.fetch(request);
   if (post || url.pathname === "/api/zip") {
     const site = pickSite(user, post ? body.site : url.searchParams.get("site"));
     if (!site) return json({ error: "Neznámý web" }, 403);
+    if (post && (user.system.readonly || site.readonly) && url.pathname!=="/api/verify") throw new PublicError("Probíhá údržba. Web je jen pro čtení.",423);
     await checkBudget(env, site, url.pathname.slice(5));
   }
 
@@ -25,22 +32,28 @@ export async function route(request, env, url) {
     for (const s of user.sites) eta[s.id] = etaFor(usage, s.id);
     return json({
       email: user.email,
+      owner:user.owner,message:user.system.message,readonly:user.system.readonly,
       geminiEnabled: env.GEMINI_BILLING_CONFIRMED === "1",
-      sites: user.sites.map((s) => ({ id: s.id, name: s.name, url: s.url, admin: isAdmin(env, s.id, user.email) })),
+      sites: user.sites.map((s) => ({ id: s.id, name: s.name, url: s.url, readonly: s.readonly, admin: isAdmin(env, s.id, user.email) })),
       eta,
     });
   }
 
   if (url.pathname === "/api/models" && request.method === "GET") {
     const health = (await getModelHealth(env)) || { checkedAt: 0, gemini: [], workersAi: [] };
-    return json(catalog(env, health));
+    const site=pickSite(user,url.searchParams.get("site"));
+    const data=catalog(env,health);
+    if (site?.models?.length) data.models=data.models.filter(m=>site.models.includes(m));
+    return json(data);
   }
 
   if (url.pathname === "/api/models/refresh" && request.method === "POST") {
     const site=pickSite(user,body.site);
     await startMeter(env,site);
     const health = await refreshModelHealth(env,site);
-    return json(catalog(env,health));
+    const data=catalog(env,health);
+    if (site.models?.length) data.models=data.models.filter(m=>site.models.includes(m));
+    return json(data);
   }
 
   if (url.pathname === "/api/chat" && request.method === "POST") {
@@ -97,7 +110,9 @@ export async function route(request, env, url) {
   if (url.pathname === "/api/tag" && request.method === "POST") {
     const site = body && pickSite(user, body.site);
     if (!site) return json({ error: "Neznámý web" }, 403);
-    return json(await createBackup(site, body.label, env));
+    const result=await createBackup(site,body.label,env);
+    await logTag(env,site.id,user.email,result.tag);
+    return json(result);
   }
 
   if (url.pathname === "/api/verify" && request.method === "POST") {
@@ -107,7 +122,13 @@ export async function route(request, env, url) {
     }
     const offset = body.offset ?? 0;
     if (!Number.isSafeInteger(offset) || offset < 0) return json({ error: "Neplatná stránka ověření." }, 400);
-    return await verifyDeploy(site, body.sha, offset, env);
+    const response=await verifyDeploy(site,body.sha,offset,env);
+    const result=await response.clone().json();
+    if (!result.pending && !result.next) {
+      await env.ADMIN_DB.prepare("UPDATE health_checks SET result=?, ts=? WHERE site=? AND kind='deploy' AND substr(result,1,7)=?")
+        .bind(body.sha.slice(0,7)+(result.ok?" ověřeno":" neověřeno"),Date.now(),site.id,body.sha.slice(0,7)).run();
+    }
+    return response;
   }
 
   if (url.pathname === "/api/pages" && request.method === "GET") {
@@ -143,7 +164,9 @@ export async function route(request, env, url) {
   if (url.pathname === "/api/confirm" && request.method === "POST") {
     const site = body && pickSite(user, body.site);
     if (!site || !body || typeof body.id !== "string") return json({ error: "Neplatný požadavek" }, 400);
-    return json(await proposalStore(env, site, user.email).confirm(body.id, github(env, site)));
+    const result=await proposalStore(env,site,user.email).confirm(body.id,github(env,site));
+    if (result.committed) await recordHealth(env,site.id,"deploy",result.commitSha.slice(0,7)+" čeká na ověření");
+    return json(result);
   }
 
   if (url.pathname === "/api/reject" && request.method === "POST") {
