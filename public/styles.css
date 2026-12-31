@@ -389,3 +389,4 @@ body.privacy { display: block; height: auto; overflow: auto; }
 .privacy h2 { font-size: 1.25rem; margin-top: 1.75rem; }
 .privacy li { margin-bottom: .75rem; }
 .privacy a { color: var(--accent); }
+#maintenance { background:#fff3cb; color:#673d00; padding:.6rem 1rem; text-align:center; overflow-wrap:anywhere; }

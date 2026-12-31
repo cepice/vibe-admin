@@ -6,7 +6,8 @@
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
     "tail": "wrangler tail",
-    "test": "node --test --test-isolation=none"
+    "test": "node --test --test-isolation=none",
+    "lint": "node scripts/lint.js"
   },
   "devDependencies": {
     "wrangler": "^4.0.0"

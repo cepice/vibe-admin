@@ -88,3 +88,9 @@ Navržený postup pro GitHub App je nejdřív zkusit jedno testovací repo. [Vyt
 - [OpenRouter](https://openrouter.ai/terms) přenáší na provozovatele povinnost prověřit podmínky konkrétního modelu, omezení zemí, předávání zákaznických dat a nastavení logování. Poskytovatelé se liší v uchování i trénování. Prověřit i případné další směrování, zpracovatelskou smlouvu a volbu poskytovatele.
 
 U Groq a OpenRouter jsem v uvedených podmínkách nenašel stejný obecný požadavek na placený provoz pro EHP jako u Gemini. Způsobilost konkrétní kombinace účtu, modelu a dat **nelze ověřit**. Před povolením ověřit i bezplatnost bez karty a totéž pro případné další poskytovatele včetně OpenAI. Toto je technický podklad pro rozhodnutí majitele. Před zveřejněním stránky doplnit skutečné příjemce, účely, doby uchování a kontakt pro vyřízení žádostí.
+
+## Změny ve fázi 4
+
+D1 rozhoduje o členství po ověření Access. Jediného vlastníka lze založit pouze mimo panel. Přístup k panelu a exportu auditu má jen on. CSV obsahuje osobní údaje. Audit je ve stejné databázi, správce D1 jej může změnit. Při vyřazení účtu ověř i Access a dobu uchování záloh. Vypnutí nezastaví již běžící operace.
+
+Pro monitoring použij oddělené publikum Access, kontrolu podepsaného common_name a pravidlo Service Auth. Uniklý servisní token umožní podvrhnout metriky a zakládat tagy v rámci nastavených limitů. Neumožní získat uživatelskou relaci. Lighthouse spouští nedůvěryhodný obsah v jiném jobu než odeslání hlášení. Export D1 patří do odděleného privátního repa s omezením zápisu. Osoba s možností úpravy jeho workflow může získat přístup k záložním datům. Přesné kroky uvádí [provozní příručka](RUNBOOK.md).
