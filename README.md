@@ -206,3 +206,15 @@ Pro lokální test dej `DEV_MODE=1` do ignorovaného souboru `.dev.vars`, použi
 
 ## Licence
 MIT – viz [LICENSE](LICENSE).
+
+## Fáze 5 · klientské funkce
+
+Po záloze a uzavření rozpracovaných publikací aplikuj migraci 0005 po 0004. Při návratu nejprve zruš všechny plány a dlouhodobé koncepty, vypni plánování a vrať Worker i PWA fáze 4. Rozšíření D1 ponech.
+
+Rychlé akce hledají na vybrané HTML stránce právě jeden jednoduchý obal bez dalších atributů, například `<div data-vibe="phone">123</div>`. Podporované hodnoty jsou phone, email, hours, news, notice, gallery a price. Obal ponech bez vnořené stejné značky. Galerie přidává obrázek, ostatní mění obsah obalu. Pro notice přidej na web soubor templates/notice.js jako externí skript s defer. Jinak se časové omezení neuplatní. Datum se řídí místním časem návštěvníka včetně obou mezních dní. Přímá úprava kliknutím podporuje jednoduché jednoznačné textové prvky.
+
+Dotazy najde majitel v panelu. Volitelný secret DISCORD_WEBHOOK dovolí obecné upozornění bez textu zprávy. Zapnutí plánování vyžaduje SCHEDULE_ENABLED nastavené na 1 a aktualizaci privátního monitor.yml z fáze 4. Každý běh vyřídí jeden splatný návrh webu. Otevřený chat kontroluje vlastní plán po minutě. Zavřená aplikace spoléhá na denní běh Actions. Není zaručen přesný čas. Návrh vyprší dva dny po termínu. Při konfliktu jej zkontroluj ručně. Změny oprávnění nebo webu mohou plán zrušit. Po obnově starší D1 zkontroluj a zruš staré termíny před povolením provozu.
+
+Přehled za kalendářní měsíc UTC vychází z dokončených změn v auditu a posledního měření za každý měřený den. Chybějící den se nepočítá jako výpadek. Kontroluj růst tabulek uptime a tickets. Přibývá jeden záznam na měřený den a web, zápisy dotazů, plánů a auditu. Koncepty déle zabírají místo. Bez nového cronu nebo závislosti.
+
+Ověřeno v dokumentaci 31. 12. 2026 · [rodiče commitů](https://docs.github.com/en/rest/git/commits), [diktování](https://developer.mozilla.org/en-US/docs/Web/API/SpeechRecognition), [sdílení](https://developer.mozilla.org/en-US/docs/Web/Progressive_web_apps/Manifest/Reference/share_target), [převod fotek](https://developer.mozilla.org/en-US/docs/Web/API/HTMLCanvasElement/toBlob), [D1](https://developers.cloudflare.com/d1/platform/pricing/). Rozpoznání hlasu a příjem sdílených souborů závisejí na prohlížeči a systému. Při chybějícím WebP se použije PNG.

@@ -86,6 +86,14 @@ async function load() {
   el("panel").hidden=false;
   el("sites").replaceChildren(new Option("Nový web",""));
   el("users").replaceChildren(new Option("Nový uživatel",""));
+  el("inbox").hidden=!data.tickets.length;
+  el("tickets").replaceChildren();
+  document.title=(data.tickets.length?"("+data.tickets.length+") ":"")+"Správa účtu";
+  for (const ticket of data.tickets) {
+    const card=add(el("tickets"),"article",ticket.site+" · "+ticket.author+" · "+new Date(ticket.ts).toLocaleString("cs"));
+    add(card,"p",ticket.message);
+    add(card,"button","Vyřešeno").onclick=action(()=>save({kind:"resolve",id:ticket.id}));
+  }
   el("health").replaceChildren();
   for (const u of data.users) if (!u.owner) el("users").add(new Option(u.email,u.email));
   for (const s of data.sites) {

@@ -52,6 +52,7 @@ jobs:
           send() {
             curl -fsS --max-time 25 --proto '=https' -H "CF-Access-Client-Id: $CLIENT" -H "CF-Access-Client-Secret: $KEY" -H 'Content-Type: application/json' --data "$1" "$URL"
           }
+          send "$(jq -nc --arg site "$SITE" '{site:$site,publish:true}')" | jq -e '.ok == true' >/dev/null
           if [[ $(date -u +%u) == 7 ]]; then
             send "$(jq -nc --arg site "$SITE" '{site:$site,backup:true}')" | jq -e '.ok == true' >/dev/null
           fi

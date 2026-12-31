@@ -391,6 +391,129 @@
     }
   });
 
+  // Vybíráme jen stránky patřící právě otevřenému webu.
+  const byId=id=>document.getElementById(id);
+  const tools=byId("tools"), kind=byId("kind"), quickPage=byId("quickPage");
+  const quickValue=byId("quickValue"), quickStatus=byId("quickStatus");
+  let shared=null, selectedText=null, opening=0;
+  async function sendAction(route,body) {
+    const response=await fetch("/api/"+route,{method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({...body,site:state.siteId})});
+    const result=await response.json();
+    if (!response.ok) throw Error(problem(result)||"Akce se nezdařila.");
+    return result;
+  }
+  function chooseAction() {
+    const type=kind.value;
+    byId("period").hidden=type!=="notice";
+    byId("from").required=byId("to").required=type==="notice";
+    byId("fileBox").hidden=!["gallery","price"].includes(type);
+    byId("quickFile").accept=type==="price"?"application/pdf":"image/jpeg,image/png,image/webp";
+    byId("valueLabel").textContent=type==="gallery"?"Popište fotku pro čtečky obrazovky":type==="price"?"Název odkazu":"Nový údaj";
+    quickValue.value=type==="text"?selectedText:type==="price"?"Stáhnout ceník":"";
+    quickPage.disabled=type==="text";
+  }
+  async function openTools(type="phone",photo=null) {
+    if (state.busy || !currentSite() || tools.open) return;
+    const generation=++opening;
+    byId("quickForm").reset();
+    shared=photo;
+    byId("report").textContent="";
+    byId("question").value="";
+    for (const section of tools.querySelectorAll("details")) section.open=false;
+    byId("sharedName").textContent=photo?"Sdílená fotka · "+photo.name:"";
+    byId("toolSite").textContent=currentSite().name;
+    kind.value=type;
+    kind.disabled=type==="text";
+    chooseAction();
+    quickPage.replaceChildren();
+    tools.showModal();
+    quickStatus.textContent="Načítám stránky…";
+    try {
+      const r=await fetch("/api/pages?"+siteQuery());
+      const data=await r.json();
+      if (generation!==opening || !tools.open) return;
+      if (!r.ok) throw Error(problem(data));
+      for (const path of data.pages) quickPage.add(new Option(path,path));
+      if (type==="text") quickPage.value=state.picked.page;
+      quickStatus.textContent=quickPage.value?"":"Stránka není dostupná.";
+    } catch (e) { if (generation===opening) quickStatus.textContent=e.message; }
+  }
+  tools.onclose=()=>{ shared=null; byId("quickFile").value=""; };
+  byId("toolsBtn").onclick=()=>openTools();
+  byId("editText").onclick=()=>openTools("text");
+  kind.onchange=()=>{
+    shared=null;
+    byId("sharedName").textContent="";
+    byId("quickFile").value="";
+    chooseAction();
+  };
+  byId("quickForm").onsubmit=async e=>{
+    e.preventDefault();
+    if (state.busy || !quickPage.value) return;
+    setBusy(true);
+    quickStatus.textContent="Připravuji návrh…";
+    try {
+      const args={kind:kind.value,path:quickPage.value,value:quickValue.value,old:kind.value==="text"?selectedText:undefined,
+        from:byId("from").value,to:byId("to").value};
+      if (["price","gallery"].includes(args.kind)) {
+        let file=byId("quickFile").files[0] || shared;
+        if (!file) throw Error("Vyberte soubor.");
+        if (args.kind==="gallery") file=await resizePhoto(file,true);
+        if (file.size>MAX_FILE) throw Error("Soubor je příliš velký.");
+        args.filename=args.kind==="price"?"cenik.pdf":file.name;
+        args.data=(await readAsDataUrl(file)).split(",")[1];
+      }
+      const result=await sendAction("quick",args);
+      tools.close();
+      clearPick();
+      showProposal(result.proposal);
+    } catch (err) {
+      quickStatus.textContent=err.message;
+      if (!tools.open) addMessage("error",err.message);
+    } finally { setBusy(false); }
+  };
+  async function receivePhoto() {
+    if (!location.hash.startsWith("#photo=")) return;
+    const id=location.hash.slice(7);
+    history.replaceState(null,"",location.pathname);
+    const channel=new MessageChannel();
+    const photo=await new Promise(resolve=>{
+      channel.port1.onmessage=e=>resolve(e.data);
+      navigator.serviceWorker?.controller?.postMessage({photo:id},[channel.port2]);
+      setTimeout(()=>resolve(null),3000);
+    });
+    channel.port1.close();
+    if (photo) openTools("gallery",photo);
+    else addMessage("error","Fotku se nepodařilo převzít. Vyberte ji v Rychlých akcích.");
+  }
+  const Recognition=window.SpeechRecognition||window.webkitSpeechRecognition;
+  let recognition;
+  if (Recognition) {
+    const button=byId("dictate");
+    button.hidden=false;
+    button.onclick=()=>{
+      if (recognition || state.busy || !confirm("Zvuk může prohlížeč poslat své službě pro rozpoznání řeči. Přesného příjemce určuje prohlížeč a systém. Do chatu vložíme pouze přepis. Začít?")) return;
+      const engine=new Recognition();
+      const site=state.siteId;
+      engine.lang="cs-CZ";
+      engine.onresult=e=>{
+        if (state.siteId!==site) return;
+        input.value+=(input.value?" ":"")+e.results[0][0].transcript;
+        autoGrow();
+      };
+      engine.onerror=()=>addMessage("error","Diktování se nezdařilo. Zkontrolujte oprávnění mikrofonu.");
+      engine.onend=()=>{ recognition=null; byId("stopVoice").hidden=true; input.focus(); };
+      try {
+        engine.start();
+        recognition=engine;
+        tools.close();
+        byId("stopVoice").hidden=false;
+      } catch { quickStatus.textContent="Prohlížeč nepovolil diktování."; }
+    };
+    byId("stopVoice").onclick=()=>recognition?.stop();
+  }
+
   // --- nahrávání souborů ---
   const ALLOWED_EXT = ["jpg", "jpeg", "png", "webp", "avif", "gif", "ico", "pdf"];
   const MAX_FILE = 5 * 1024 * 1024;
@@ -405,23 +528,25 @@
   }
 
   // Animované formáty necháváme beze změny. JPEG zmenšíme ještě před base64.
-  async function resizePhoto(file) {
-    if (!/\.jpe?g$/i.test(file.name) || file.size>25*1024*1024) return file;
+  async function resizePhoto(file, gallery=false) {
+    if (!gallery && !/\.jpe?g$/i.test(file.name)) return file;
+    if (!/^image\/(jpeg|png|webp)$/.test(file.type) || file.size>25*1024*1024) throw Error("Vyberte JPEG, PNG nebo WebP do 25 MB.");
     const url=URL.createObjectURL(file);
     try {
       const image=new Image();
       image.src=url;
       await image.decode();
       const ratio=Math.min(1,1920/Math.max(image.naturalWidth,image.naturalHeight));
-      if (ratio===1 && file.size<=MAX_FILE) return file;
+
       const canvas=document.createElement("canvas");
       canvas.width=Math.max(1,Math.round(image.naturalWidth*ratio));
       canvas.height=Math.max(1,Math.round(image.naturalHeight*ratio));
       canvas.getContext("2d").drawImage(image,0,0,canvas.width,canvas.height);
-      const blob=await new Promise(resolve=>canvas.toBlob(resolve,"image/jpeg",0.85));
-      if (blob?.type==="image/jpeg" && blob.size<file.size) return new File([blob],file.name,{type:blob.type});
-      return file;
-    } catch { return file; }
+      const blob=await new Promise(resolve=>canvas.toBlob(resolve,"image/webp",0.85));
+      if (!blob || !["image/webp","image/png"].includes(blob.type)) throw Error();
+      const suffix=blob.type==="image/webp"?".webp":".png";
+      return new File([blob],file.name.replace(/\.[^.]+$/,"").replaceAll(".","-")+suffix,{type:blob.type});
+    } catch { throw Error("Fotku nelze bezpečně převést. Vyberte jinou."); }
     finally { URL.revokeObjectURL(url); }
   }
 
@@ -500,6 +625,9 @@
       historyList.appendChild(p);
     }
   }
+
+  const undo=document.getElementById("undo");
+  undo.onclick=()=>revertWeb("previous","před poslední změnou",undo,undo.parentElement);
 
   async function revertWeb(sha, label, btn, actions) {
     if (state.busy) return;
@@ -849,6 +977,14 @@
   function visual(p, path, status) {
     return expandOnce("Náhled před a po · " + path, box => {
       box.className = "compare";
+      if (/\.html?$/i.test(path)) {
+        const size=document.createElement("select");
+        size.setAttribute("aria-label","Šířka náhledu");
+        for (const [label,value] of [["Podle okna","auto"],["Mobil · 390 px","mobile"],["Počítač · 1280 px","desktop"]])
+          size.add(new Option(label,value));
+        size.onchange=()=>box.dataset.width=size.value;
+        box.append(size);
+      }
       for (const version of ["before","after"]) {
         const before = version === "before";
         const col = document.createElement("div");
@@ -873,6 +1009,68 @@
       }
     });
   }
+
+  function planControls(el,p,waiting) {
+    const panel=document.createElement("details");
+    const title=document.createElement("summary");
+    title.textContent=p.due?"Plánováno od "+new Date(p.due).toLocaleString("cs"):p.saved?"Koncept do "+new Date(p.expires).toLocaleDateString("cs"):"Uložit na později";
+    panel.append(title);
+    const note=document.createElement("p");
+    const when=document.createElement("input");
+    when.type="datetime-local";
+    when.setAttribute("aria-label","Nejdřívější čas zveřejnění");
+    function control(label,mode) {
+      const button=document.createElement("button");
+      button.type="button";
+      button.textContent=label;
+      button.onclick=async()=>{
+        if (state.busy || state.proposal?.id!==p.id) return;
+        const due=new Date(when.value).getTime();
+        if (mode==="schedule" && (!due || due<=Date.now())) {
+          note.textContent="Vyberte budoucí čas.";
+          return;
+        }
+        if (mode==="schedule" && !confirm("Povolit automatické zveřejnění této verze od "+new Date(due).toLocaleString("cs")+"? Další potvrzení se už nevyžádá.")) return;
+        setBusy(true);
+        try {
+          const result=await sendAction("plan",{id:p.id,mode,due});
+          showProposal(result.proposal);
+        } catch (e) { note.textContent=e.message; }
+        finally { setBusy(false); }
+      };
+      panel.append(button);
+    }
+    control(p.due?"Zrušit plán a ponechat koncept":"Uložit koncept na 30 dní","draft");
+    if (state.me.scheduling && !p.due && !waiting && !p.incomplete) {
+      panel.append(when);
+      control("Naplánovat zveřejnění","schedule");
+    }
+    note.textContent=state.me.scheduling?"Čas je místní, nejvýše za 30 dní. Při zavřené aplikaci změna čeká na další běh monitoringu. Úprava návrhu plán zruší.":"Další úprava vytvoří novou verzi. Pro delší uchování ji znovu uložte.";
+    panel.append(note);
+    panel.className="planner";
+    el.append(panel);
+  }
+
+  let checking=false;
+  async function checkPlan() {
+    const p=state.proposal;
+    if (checking || !p?.due || p.due>Date.now() || state.busy || !navigator.onLine || document.hidden) return;
+    checking=true;
+    const site=state.siteId;
+    try {
+      const result=await sendAction("due",{id:p.id});
+      if (state.siteId!==site || state.proposal?.id!==p.id) return;
+      if (result.published) addMessage("assistant","Plánovaná změna byla uložena. Ověřte nasazení v Historii.");
+      await reloadProposal();
+    } catch (e) {
+      if (state.siteId===site && state.proposal?.id===p.id && !p.warned) {
+        p.warned=true;
+        addMessage("error","Plán se nepodařilo ověřit. "+e.message);
+      }
+    } finally { checking=false; }
+  }
+  setInterval(checkPlan,60000);
+  document.addEventListener("visibilitychange",checkPlan);
 
   function renderProposal(p, reviewTarget = null) {
     const el = document.createElement("div");
@@ -959,7 +1157,10 @@
     if (reviewTarget) {
       action("Schválit tuto verzi", "approve");
     } else {
-      if (waiting && !p.incomplete) {
+      if (!p.publishing) planControls(el,p,waiting);
+      if (p.due) {
+        status.textContent="Čeká na zveřejnění. Pro změnu času nejdřív zrušte plán.";
+      } else if (waiting && !p.incomplete) {
         const refresh = document.createElement("button");
         refresh.type = "button";
         refresh.textContent = "Ověřit schválení";
@@ -1029,6 +1230,8 @@
       } else if (data?.kind === "pick" && frame === previewFrame && !previewOverlay.hidden &&
           typeof data.snippet === "string" && data.snippet.length <= 180 &&
           typeof data.selector === "string" && data.selector.length <= 300) {
+        selectedText=typeof data.plain==="string" && data.plain.length<=3000 ? data.plain : null;
+        byId("editText").hidden=!selectedText?.trim();
         state.picked = {snippet:data.snippet, selector:data.selector, page};
         pickText.textContent = "Vybraný prvek: " + data.snippet + " · " + page + " · " + data.selector;
         pickBar.hidden = false;
@@ -1168,9 +1371,63 @@
   }
 
   // --- start ---
+  byId("ticketForm").onsubmit=async e=>{
+    e.preventDefault();
+    if (state.busy) return;
+    setBusy(true);
+    try {
+      const result=await sendAction("ticket",{message:byId("question").value});
+      byId("question").value="";
+      quickStatus.textContent=result.notified?"Správce dostal upozornění.":"Dotaz je v panelu správce.";
+    } catch (error) { quickStatus.textContent=error.message; }
+    finally { setBusy(false); }
+  };
+  byId("month").value=new Date().toISOString().slice(0,7);
+  byId("monthForm").onsubmit=async e=>{
+    e.preventDefault();
+    const id=opening;
+    try {
+      const r=await fetch("/api/report?"+siteQuery()+"&month="+encodeURIComponent(byId("month").value));
+      const data=await r.json();
+      if (!r.ok) throw Error(problem(data));
+      if (id!==opening) return;
+      byId("report").textContent="Uložené změny: "+data.changes+". "+(data.samples?
+        "Úspěšné denní kontroly: "+data.up+" z "+data.samples+". Chyby dostupnosti: "+data.errors+". ":"Zatím bez měření dostupnosti. ")+"Tipy pro vyhledávače: "+data.tips.join(" ");
+    } catch (err) { if (id===opening) byId("report").textContent=err.message; }
+  };
+  byId("guideDone").onclick=()=>{
+    byId("guide").hidden=true;
+    try { localStorage.setItem("guide5","done"); } catch {}
+    input.focus();
+  };
+  byId("showGuide").onclick=()=>{ tools.close(); byId("guide").hidden=false; };
+  function connection() { byId("offline").hidden=navigator.onLine; }
+  window.addEventListener("online",connection);
+  window.addEventListener("offline",connection);
+  connection();
+  document.querySelector(".attach").onkeydown=e=>{
+    if (e.key==="Enter" || e.key===" ") { e.preventDefault(); fileInput.click(); }
+  };
+  // U původních panelů izolujeme pozadí a vracíme fokus na spouštěcí tlačítko.
+  for (const overlay of document.querySelectorAll(".overlay")) {
+    let previous;
+    new MutationObserver(()=>{
+      if (!overlay.hidden) {
+        previous=document.activeElement;
+        for (const node of document.body.children) if (node!==overlay) node.inert=true;
+        overlay.querySelector("button")?.focus();
+      } else if (previous) {
+        for (const node of document.body.children) node.inert=false;
+        previous.focus();
+        previous=null;
+      }
+    }).observe(overlay,{attributes:true,attributeFilter:["hidden"]});
+  }
+
   fetch("/api/me").then((r) => (r.ok ? r.json() : null)).then((me) => {
     if (!me) return;
     state.me = me;
+    try { byId("guide").hidden=localStorage.getItem("guide5")==="done"; } catch {}
     document.getElementById("manage").hidden = !me.owner;
     if (me.owner && !me.sites.length) return location.assign("/sprava.html");
     if (!me.geminiEnabled) prefProvider.querySelector('[value="gemini"]')?.remove();
@@ -1192,6 +1449,6 @@
     let saved = null;
     try { saved = localStorage.getItem(siteStorageKey()); } catch (e) {}
     const initial = sites.some((s) => s.id === saved) ? saved : (sites[0] ? sites[0].id : null);
-    if (initial) setSite(initial, false);
+    if (initial) { setSite(initial, false); receivePhoto(); }
   }).catch(() => {});
 })();

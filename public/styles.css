@@ -390,3 +390,30 @@ body.privacy { display: block; height: auto; overflow: auto; }
 .privacy li { margin-bottom: .75rem; }
 .privacy a { color: var(--accent); }
 #maintenance { background:#fff3cb; color:#673d00; padding:.6rem 1rem; text-align:center; overflow-wrap:anywhere; }
+#undo {width:100%; min-height:50px; margin:.6rem 0; font-size:1.05rem}
+.compare select {grid-column:1/-1; padding:.65rem; font:inherit}
+.compare>div {min-width:0; overflow:auto}
+.compare[data-width=mobile] iframe {width:390px;max-width:none}
+.compare[data-width=desktop] iframe {width:1280px;max-width:none}
+#tools {width:min(94vw,480px);max-height:90dvh;padding:20px;border:1px solid var(--line);border-radius:18px;background:var(--panel);color:var(--text)}
+#tools::backdrop {background:#0f172a88}
+#tools h2 {margin:0}
+#closeTools {float:right}
+#tools label,#tools summary,.planner summary {display:block;margin:10px 0;font-weight:600;cursor:pointer}
+#tools summary,.planner summary {color:var(--accent);padding:10px 0;border-top:1px solid var(--line)}
+#tools input,#tools select,#tools textarea,.planner input {display:block;width:100%;margin:5px 0;padding:10px;border:1px solid var(--line-2);background:var(--soft);color:inherit;border-radius:10px;font:inherit;font-size:16px}
+#tools p,.planner p {font-size:14px;overflow-wrap:anywhere}
+#tools button:not(.ghost),#toolsBtn,#undo,#guide button,.planner button,#editText,#stopVoice {background:#2155bf;color:white;font:inherit;font-weight:600;font-size:14px;padding:10px 14px;border:0;border-radius:12px;cursor:pointer}
+#tools button:not(.ghost),.planner button {width:100%;margin:5px 0}
+#guide {width:min(95%,760px);margin:8px auto;padding:12px 18px;border:1px solid var(--line);border-radius:14px;background:var(--panel);max-height:32dvh;overflow:auto}
+#guide ol {margin:4px 0 10px;padding-left:22px}
+#offline {padding:8px;background:#ffe8bb;color:#673900;text-align:center}
+.composer textarea,.compare,.proposal-file {min-width:0}
+:focus-visible {outline:3px solid #e78c11;outline-offset:2px}
+@media (prefers-color-scheme:dark) {
+ :root {color-scheme:dark;--panel:#172339;--soft:#101c30;--text:#edf3ff;--muted:#b1c2db;--line:#344963;--line-2:#526783;--accent:#92bbff;--err:#ffbdbe;--err-bg:#4a1f2c;--ok:#8deabe}
+ body {background:#0b1526}
+ .top,.composer,.composer textarea:focus,.panel-head,.backup-box,.hist-item,.proposal-file,.field input,.field select {background:var(--panel);color:var(--text)}
+ .msg.user,.composer button,.backup-row button,.proposal-actions button.confirm {background:#214cad;color:white}
+ a {color:#abd0ff}
+}

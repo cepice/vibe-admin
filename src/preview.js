@@ -10,7 +10,7 @@ export function secureResponse(url, response) {
   const headers = new Headers(response.headers);
   headers.set("X-Content-Type-Options", "nosniff");
   headers.set("Referrer-Policy", "no-referrer");
-  headers.set("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+  headers.set("Permissions-Policy", url.pathname==="/" || url.pathname==="/index.html" ? "camera=(), microphone=(self), geolocation=()" : "camera=(), microphone=(), geolocation=()");
   headers.set("Strict-Transport-Security", "max-age=31536000");
   if (url.pathname.startsWith("/api/preview/")) {
     if (!headers.has("Content-Security-Policy")) headers.set("Content-Security-Policy", sandbox);
@@ -142,6 +142,7 @@ function picker(source, path) {
       parts.unshift(el.localName + ":nth-child(" + n + ")");
     }
     port1.postMessage({kind:"pick", selector:parts.join(" > ").slice(0,300),
+      plain:!node.children.length && node.textContent.length<=3000 ? node.textContent : null,
       snippet:node.outerHTML.slice(0,180).replace(/\s+/g," ")});
   }, true);
 }
