@@ -41,3 +41,5 @@ Zkontroluj diff a nové soubory včetně metadat. Aktualizuj checklist a Poučen
 
 - Fáze 0 · Porovnávej celý skutečný výsledek po bajtech. Souhrn řádků může skrýt ztrátu dat. U kvót rozlišuj zprávu s návrhem a bez něj. Schéma odpovědi ověřuj pro každý model a konkrétní rozhraní.
 - Fáze 1 · Změna verze návrhu vyžaduje podmíněný zápis. V KV drž oddělené neměnné verze, v D1 odkaz na právě platnou verzi a stav potvrzení. Při změně formátu odděl i jmenný prostor pro bezpečný návrat. Souběžné záložky a ztracená odpověď po commitu patří do regresních testů.
+
+- Fáze 2 · Otestuj také sestavený balíček z `wrangler deploy --dry-run`. Skript výběru se spouští samostatně v sandboxu a vyžaduje `keep_names: false`, jinak Wrangler může přidat nedostupnou pomocnou funkci. Při změnách náhledu ověř přímé otevření, styly, obrázky, výběr dotykem i oddělení účtů. Každá nová cesta k zápisu má projít společnou politikou a schválením přesné verze.

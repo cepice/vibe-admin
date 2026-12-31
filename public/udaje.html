@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="cs">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Jak zpracováváme údaje · Správa webu</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body class="privacy">
+  <main>
+    <a href="/">Zpět do správy webu</a>
+    <h1>Jak zpracováváme údaje</h1>
+    <p>Správa webu používá vaši e-mailovou adresu k přihlášení přes Cloudflare Access a k ověření, které weby smíte upravovat. Do chatu nevkládejte hesla, klíče ani citlivé údaje lidí.</p>
+
+    <h2>Co dostane umělá inteligence</h2>
+    <p>Aby mohla připravit úpravu, dostane zadání, až deset předchozích zpráv, případně vybraný úryvek stránky, název a adresu webu, pravidla, názvy souborů a informace o rozpracované změně. Může si přečíst text spravovaných souborů, včetně údajů, které jsou na stránce. U nahraných příloh může vidět název a cestu.</p>
+    <p>Výchozí službou je Cloudflare Workers AI. Podle nastavení můžete použít OpenAI, Groq, OpenRouter a jeho dodavatele nebo správcem povolené Google Gemini. Pokud první model selže, může zadání dostat další model. Poskytovatelé mají různé podmínky ukládání a dalšího použití dat.</p>
+
+    <h2>Co zůstane v zařízení</h2>
+    <p>Prohlížeč uchovává posledních 60 položek chatu pro daný účet a web. Tlačítko Nový chat smaže tuto místní historii. Výběr webu a trvalé nastavení zůstanou do změny nebo vymazání dat webu v prohlížeči.</p>
+    <p>Vlastní klíč zadávejte jen do Nastavení. Při chatu prochází přes server ke zvolené službě. Aplikace jej nezapisuje do logů. Ve výchozím nastavení ho karta drží jen pro svou relaci. Při obnovení relace prohlížečem může být znovu dostupný. V Nastavení můžete vlastní klíč vypnout a změnu uložit.</p>
+
+    <h2>Co uchovává server</h2>
+    <ul>
+      <li>Návrh s obsahem souborů, přílohami a autorem je platný jednu hodinu. Návrh s rizikovými změnami může zkontrolovat správce webu. Údaje o verzi, autorovi a schválení zůstávají v databázi do přepsání dalším návrhem nebo do odstranění správcem.</li>
+      <li>Pro přehled a odhad doby úpravy evidujeme nejvýše 80 použití AI za posledních sedm dní. Záznam obsahuje web, typ operace, označení modelu, výsledek, čas a dobu zpracování. Vlastní model označujeme jako vlastní. Přehled vidí uživatelé daného webu.</li>
+      <li>Limit zpráv podle e-mailu se uchovává 48 hodin od zápisu, stav modelů sedm dní. Souhrnné počty požadavků webu za minutu a den se při příštím použití v dalším období přepíšou.</li>
+      <li>Při chybách zaznamenává aplikace technické údaje, například ID chyby, stav odpovědi a důvod přepnutí modelu. Provozní logy přihlášení, serveru, nasazení a služeb AI mají vlastní dobu uchování podle nastavení provozovatele a poskytovatele.</li>
+    </ul>
+
+    <h2>Co se zveřejní</h2>
+    <p>Potvrzené změny a soubory včetně případných údajů o poloze ve fotkách mohou být veřejné. GitHub uchovává historii verzí až do jejího odstranění. Obnovení starší verze ani vymazání chatu tuto historii nesmaže.</p>
+    <p>Pro přesné údaje o používaných službách, době uchování provozních logů nebo žádost o opravu či výmaz se obraťte na správce, který vám zřídil přístup.</p>
+  </main>
+</body>
+</html>

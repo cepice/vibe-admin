@@ -13,6 +13,9 @@
   },
   "description": "AI admin pro statické weby: Cloudflare Worker + Google login, Gemini/Workers AI, GitHub Action deploy",
   "license": "MIT",
+  "dependencies": {
+    "jose": "6.3.1"
+  },
   "overrides": {
     "ws": "8.23.2"
   }

@@ -38,16 +38,23 @@ Kontrola zdrojů 30. 12. 2026. Kvůli [konzistenci KV](https://developers.cloudf
 
 ## Fáze 2 · Bezpečnost
 
-- [ ] **2.1** Na každé odpovědi náhledu včetně přímého otevření a chyb CSP se `sandbox allow-scripts`, bez stejného původu. Vypnout skripty webu. Povolit jen vlastní výběrový skript pomocí jednorázového nonce. Izolovat iframe, nahradit přímé čtení DOM pomocí postMessage s kontrolou zdroje, zprávy a vazby na aktuální náhled. Posoudit samostatnou doménu bez API. Test škodlivé stránky, za Access ověřit CSS, obrázky a výběr na iOS.
-- [ ] **2.2** Pozitivní seznam složek a přípon pro každý web. Po normalizaci ověřovat i vnořené cesty při návrhu, potvrzení, mazání, nahrání i obnově. Zakázat vše ostatní včetně `.php`, `.phtml`, `.phar`, `.cgi`, `.htaccess`, `.user.ini`, `web.config`, `.git` a `.github`.
-- [ ] **2.2** Nový externí script, iframe, cizí action formuláře či přesměrování zvýraznit a vyžádat schválení správce vázané na přesnou verzi změny. Do zavedení rolí bez určeného správce bezpečně zastavit.
-- [ ] **2.3** Sbalitelný úplný diff včetně dlouhých řádků, přidání a smazání. Izolovaný vizuální náhled před a po. Test opakovaných řádků, změny pořadí a chyby čtení.
-- [ ] **2.4** Ověřovat podpis Access JWT, iss, aud, exp i časovou platnost nbf. Použít jose podle kompatibility, TEAM_DOMAIN, POLICY_AUD pro více aplikací a vazbu na správnou adresu. Identitu vzít z ověřeného tokenu. Při chybě konfigurace odmítnout vše chráněné. DEV_MODE jen lokálně na localhostu. Výslovné `preview_urls: false`. Opravit README včetně návodu na vývoj.
-- [ ] **2.5** Všechny POST sjednotit pod kontroly Origin, Sec-Fetch-Site, Content-Type a skutečné velikosti těla před parsováním. Sladit i dnes prázdný POST kontroly modelů. Upload ověřit podle magických bajtů a přípony, standardně vypnout SVG nebo je bezpečně sanitizovat. Vše přes potvrzení.
-- [ ] **2.5** Doplnit `public/_headers` s CSP, `frame-ancestors 'none'`, nosniff, Referrer-Policy, Permissions-Policy a HSTS pro admin. Hlavičky dynamických odpovědí řešit ve Workeru. Klíč volitelně jen pro relaci, bez logování.
-- [ ] **2.5** Limity pro upload, revert, zálohy, ZIP, ověření a sondy modelů i denní rozpočet webu. Soubory a vybrané HTML jsou data. Přidat testy prompt injection. Chyby GitHubu a AI převést na bezpečný český text s ID chyby.
-- [ ] **2.5** Navrhnout GitHub App s krátkodobým tokenem pro jednotlivé repo. Šablony připnout na ověřené SHA, doplnit `permissions: contents: read` a concurrency pro nasazení.
-- [ ] **2.6** Zdarma standardně Workers AI. Gemini včetně vlastního klíče, záloh a sond povolit jen po přepnutí majitelem potvrzujícím aktivní billing. Prověřit podmínky Groq a OpenRouter pro konkrétní použití. Připravit českou stránku o odesílaných údajích, příjemcích, logování a době uchování.
+- [x] **2.1** Na každé odpovědi náhledu včetně přímého otevření a chyb CSP se `sandbox allow-scripts`, bez stejného původu. Vypnout skripty webu. Povolit jen vlastní výběrový skript pomocí jednorázového nonce. Izolovat iframe, nahradit přímé čtení DOM pomocí postMessage s kontrolou zdroje, zprávy a vazby na aktuální náhled. Posoudit samostatnou doménu bez API. Test izolace stránky se skriptem, CSS, PNG a dotykem v místním Chromiu.
+- [ ] **2.1 ručně** Na iOS Safari a Android Chrome za skutečným Access ověřit CSS, obrázky, výběr prvku a přihlášení po expiraci. Totéž v samostatně spuštěné PWA.
+- [x] **2.2** Pozitivní seznam složek a přípon pro každý web. Po normalizaci ověřovat i vnořené cesty při návrhu, potvrzení, mazání, nahrání i obnově. Zakázat vše ostatní včetně `.php`, `.phtml`, `.phar`, `.cgi`, `.htaccess`, `.user.ini`, `web.config`, `.git` a `.github`.
+- [x] **2.2** Nový externí script, iframe, cizí action formuláře či přesměrování zvýraznit a vyžádat schválení správce vázané na přesnou verzi změny. Do zavedení rolí bez určeného správce bezpečně zastavit.
+- [x] **2.3** Sbalitelný úplný diff včetně dlouhých řádků, přidání a smazání. Izolovaný vizuální náhled před a po. Test opakovaných řádků, změny pořadí a chyby čtení.
+- [x] **2.4** Ověřovat podpis Access JWT, iss, aud, exp i časovou platnost nbf. Použít jose podle kompatibility, TEAM_DOMAIN, POLICY_AUD pro více aplikací a vazbu na správnou adresu. Identitu vzít z ověřeného tokenu. Při chybě konfigurace odmítnout vše chráněné. DEV_MODE jen lokálně na localhostu. Výslovné `preview_urls: false`. Opravit README včetně návodu na vývoj.
+- [x] **2.5** Všechny POST sjednotit pod kontroly Origin, Sec-Fetch-Site, Content-Type a skutečné velikosti těla před parsováním. Sladit i dnes prázdný POST kontroly modelů. Upload ověřit podle magických bajtů a přípony, standardně vypnout SVG nebo je bezpečně sanitizovat. Vše přes potvrzení.
+- [x] **2.5** Doplnit `public/_headers` s CSP, `frame-ancestors 'none'`, nosniff, Referrer-Policy, Permissions-Policy a HSTS pro admin. Hlavičky dynamických odpovědí řešit ve Workeru. Klíč volitelně jen pro relaci, bez logování.
+- [x] **2.5** Limity pro upload, revert, zálohy, ZIP, ověření a sondy modelů i denní rozpočet webu. Soubory a vybrané HTML jsou data. Přidat testy prompt injection. Chyby GitHubu a AI převést na bezpečný český text s ID chyby.
+- [x] **2.5** Navrhnout GitHub App s krátkodobým tokenem pro jednotlivé repo. Šablony připnout na ověřené SHA, doplnit `permissions: contents: read` a concurrency pro nasazení.
+- [x] **2.6** Zdarma standardně Workers AI. Gemini včetně vlastního klíče, záloh a sond povolit jen po přepnutí majitelem potvrzujícím aktivní billing. Prověřit podmínky Groq a OpenRouter pro konkrétní použití. Připravit českou stránku o odesílaných údajích, příjemcích, logování a době uchování.
+
+### Předání Fáze 2
+
+- [x] Potvrzení autora je oddělené od schválení rizik správcem. Změna verze vyžaduje nové schválení. Náhled, úplné porovnání a schválení kontrolují přístup ke konkrétnímu webu a verzi.
+- [x] Doplnit [návod k přechodu a návratu](../README.md), [ochrany a zdroje](BEZPECNOST.md) a [údaje pro klienty](../public/udaje.html). Nové provozní limity jsou nastavení aplikace. Provozní měření CPU a spotřeby patří do Fáze 3.
+- [ ] Majitel před provozem ověří konkrétní smlouvy, kontakty pro klienty, dobu uchování v externích službách, konfiguraci Access a oprávnění správců. Před nasazením uzavřít návrhy a aplikovat D1 0002. Při návratu obnovit Worker i PWA společně.
 
 ## Fáze 3 · Spolehlivost zdarma
 
