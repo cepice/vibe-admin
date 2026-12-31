@@ -10,7 +10,7 @@
     "lint": "node scripts/lint.js"
   },
   "devDependencies": {
-    "wrangler": "^4.0.0"
+    "wrangler": "^4.177.0"
   },
   "description": "AI admin pro statické weby: Cloudflare Worker + Google login, Gemini/Workers AI, GitHub Action deploy",
   "license": "MIT",
