@@ -1,3 +1,4 @@
+import {learning,monthly} from "./learning.js";
 import {ticket,publishDue,report} from "./client.js";
 import {quick} from "./quick.js";
 import { management, monitor, logTag, recordHealth } from "./management.js";
@@ -14,6 +15,7 @@ export async function route(request, env, url) {
   if (url.pathname==="/api/monitor") {
     if (!await serviceRequest(request,env)) throw new PublicError("Přístup odepřen.",403);
     const payload=await postBody(request,url,true);
+    if (payload.monthly===true && typeof payload.site==="string") return json(await monthly(env.ADMIN_DB,payload.site));
     if (payload.publish===true) return json(await publishDue(env,payload.site));
     return monitor(env,payload);
   }
@@ -28,12 +30,19 @@ export async function route(request, env, url) {
     if (!site) return json({ error: "Neznámý web" }, 403);
     if (post && (user.system.readonly || site.readonly) && url.pathname!=="/api/verify") throw new PublicError("Probíhá údržba. Web je jen pro čtení.",423);
     await checkBudget(env, site, url.pathname.slice(5));
+    if (post && ["/api/note","/api/feedback"].includes(url.pathname))
+      return json(await learning(env,site,user.email,{...body,action:url.pathname.slice(5)}));
     if (post && url.pathname==="/api/due") return json(await publishDue(env,site.id,user.email,body.id));
     if (post && url.pathname==="/api/ticket") return json(await ticket(env,site,user.email,body.message));
     if (post && url.pathname==="/api/plan") return json(await proposalStore(env,site,user.email).plan(body.id,body.mode,body.due));
     if (post && url.pathname==="/api/quick") return json(await quick(site,body,env,user.email));
   }
 
+  if (url.pathname==="/api/learning" && request.method==="GET") {
+    const site=pickSite(user,url.searchParams.get("site"));
+    if (!site) throw new PublicError("Neznámý web",403);
+    return json(await learning(env,site,user.email));
+  }
   if (url.pathname==="/api/report" && request.method==="GET") {
     const site=pickSite(user,url.searchParams.get("site"));
     if (!site) throw new PublicError("Neznámý web",403);

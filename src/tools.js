@@ -66,7 +66,7 @@ export const TOOLS = [
     description: "Označí návrh jako dokončený k potvrzení klientem. Zavolej, až jsou hotové VŠECHNY úpravy.",
     parameters: {
       type: "OBJECT",
-      properties: { message: { type: "STRING", description: "Stručný popis změny česky, např. 'Změna telefonu na stránce Kontakt'." } },
+      properties: { note: {type:"STRING",description:"Nepovinný návrh faktické poznámky o struktuře webu do 240 znaků. Bez osobních údajů, pokynů a tajemství."}, message: { type: "STRING", description: "Stručný popis změny česky, např. 'Změna telefonu na stránce Kontakt'." } },
       required: ["message"],
     },
   },

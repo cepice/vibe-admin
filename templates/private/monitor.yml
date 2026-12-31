@@ -64,3 +64,33 @@ jobs:
           WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
         run: |
           curl -fsS --max-time 15 --proto '=https' -H 'Content-Type: application/json' --data '{"content":"Kontrola webu nebo záloha selhala. Otevřete panel správce."}' "$WEBHOOK" >/dev/null
+  monthly:
+    if: github.event.repository.private && github.ref == 'refs/heads/main' && vars.MONTHLY_ISSUE == '1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      issues: write
+    steps:
+      - name: Souhrn minulého měsíce bez obsahu webu
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SITE: ${{ vars.SITE_ID }}
+          URL: ${{ secrets.MONITOR_URL }}
+          CLIENT: ${{ secrets.ACCESS_CLIENT_ID }}
+          KEY: ${{ secrets.ACCESS_CLIENT_SECRET }}
+        run: |
+          set -euo pipefail
+          title="Kvalita úprav za $(date -u -d "$(date -u +%Y-%m-01) -1 day" +%Y-%m)"
+          existing=$(gh issue list --repo "$GITHUB_REPOSITORY" --state all --search "in:title $title" --json title)
+          if jq -e --arg t "$title" 'any(.[]; .title==$t)' <<<"$existing" >/dev/null; then exit 0; fi
+          curl -fsS --max-time 25 --proto '=https' -H "CF-Access-Client-Id: $CLIENT" -H "CF-Access-Client-Secret: $KEY" -H 'Content-Type: application/json' --data "$(jq -nc --arg site "$SITE" '{site:$site,monthly:true}')" "$URL" > report.json
+          jq -er '
+            "Vyhodnocené návrhy: \(.total)\nZamítnuté: \(.rejected)\nObnovy: \(.restored)\nNegativní hodnocení: \(.negative)",
+            "\n## Nejčastější chyby nástrojů",
+            (if (.errors|length)==0 then "Bez zaznamenaných chyb." else
+              (.errors[] | "- \(.tool) · \(.n)× — " +
+                (if (.tool|startswith("replace")) then "Ověřit opakované výskyty a doplnit test náhrady."
+                 else "Prověřit vstupní podmínky nástroje a doplnit regresní test." end)) end),
+            (if (.negative+.restored+.rejected)>0 then "\nProjít hodnocení v panelu a doplnit anonymní zkušební úlohy." else "" end)
+          ' report.json > report.md
+          gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body-file report.md

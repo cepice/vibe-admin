@@ -11,6 +11,10 @@ export async function rateGate(env,email) {
       t8=t7,t7=t6,t6=t5,t5=t4,t4=t3,t3=t2,t2=t1,t1=excluded.t1
       WHERE (t8 IS NULL OR t8<=?) AND (day<excluded.day OR hits<300) RETURNING hits`)
       .bind(email,day(),now,now-60000),
+    db.prepare("DELETE FROM feedback WHERE ts<?").bind(now-90*DAY),
+    db.prepare("DELETE FROM outcomes WHERE ts<?").bind(now-90*DAY),
+    db.prepare("DELETE FROM tool_errors WHERE ts<?").bind(now-90*DAY),
+    db.prepare("DELETE FROM site_notes WHERE approved_by IS NULL AND created<?").bind(now-90*DAY),
     db.prepare("DELETE FROM chat_limits WHERE t1<?").bind(now-2*DAY),
     db.prepare("DELETE FROM proposals WHERE expires<=?").bind(now),
   ]);

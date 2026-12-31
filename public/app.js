@@ -137,7 +137,7 @@
     else resetChat(false);
     reloadProposal();
     refreshZipLink();
-    if (!historyOverlay.hidden) { loadHistory(); loadTags(); loadReviews(); }
+    if (!historyOverlay.hidden) { loadHistory(); loadTags(); loadReviews(); loadLearning(); }
   }
 
   function setBusy(busy) {
@@ -804,6 +804,7 @@
   document.getElementById("historyBtn").addEventListener("click", () => {
     historyOverlay.hidden = false;
     loadReviews();
+    loadLearning();
     refreshZipLink();
     loadHistory();
     loadTags();
@@ -917,6 +918,94 @@
     chatEl.querySelector(".proposal")?.remove();
     state.proposal = proposal;
     if (proposal) renderProposal(proposal);
+  }
+
+  function voteForm(id,label) {
+    const form=document.createElement("form");
+    form.className="vote";
+    const title=document.createElement("strong");
+    title.textContent=label;
+    const reason=document.createElement("input");
+    reason.placeholder="Krátký důvod bez osobních údajů";
+    reason.setAttribute("aria-label","Důvod hodnocení");
+    reason.required=true;
+    reason.maxLength=300;
+    const status=document.createElement("span");
+    status.setAttribute("role","status");
+    form.append(title,reason);
+    for (const [rating,name] of [[1,"👍 Pomohlo"],[-1,"👎 Nepomohlo"]]) {
+      const button=document.createElement("button");
+      button.textContent=name;
+      button.value=String(rating);
+      form.append(button);
+    }
+    form.append(status);
+    form.onsubmit=async event=>{
+      event.preventDefault();
+      if (!event.submitter || state.busy) return;
+      setBusy(true);
+      try {
+        await sendAction("feedback",{id,rating:Number(event.submitter.value),reason:reason.value});
+        form.textContent="Děkujeme za hodnocení.";
+        if (!historyOverlay.hidden) loadLearning();
+      } catch (e) { status.textContent=e.message; }
+      finally { setBusy(false); }
+    };
+    return form;
+  }
+
+  async function loadLearning() {
+    const site=state.siteId, box=byId("learning");
+    box.replaceChildren();
+    box.hidden=true;
+    try {
+      const response=await fetch("/api/learning?"+siteQuery());
+      const data=await response.json();
+      if (site!==state.siteId) return;
+      if (!response.ok) throw Error(problem(data));
+      for (const row of data.pending) box.append(voteForm(row.proposal,"Změna "+row.sha.slice(0,7)+" · "+new Date(row.ts).toLocaleDateString("cs")));
+      if (currentSite()?.admin) {
+        const details=document.createElement("details");
+        const title=document.createElement("summary");
+        title.textContent="Paměť webu a hodnocení · návrhy ke kontrole: "+data.notes.filter(n=>!n.approved).length;
+        details.append(title);
+        const info=document.createElement("p");
+        info.textContent="Schvalujte jen ověřené údaje o webu bez pokynů a osobních údajů. AI uvidí nejvýše pět schválených poznámek.";
+        details.append(info);
+        for (const note of data.notes) {
+          const row=document.createElement("p");
+          row.textContent=(note.approved?"Schváleno · ":"Návrh AI · ")+note.note+" ";
+          for (const accept of note.approved?[false]:[true,false]) {
+            const button=document.createElement("button");
+            button.className="ghost";
+            button.textContent=accept?"Schválit":"Odstranit";
+            button.onclick=async()=>{
+              if (state.busy || site!==state.siteId) return;
+              setBusy(true);
+              try {
+                await sendAction("note",{id:note.id,accept});
+                await loadLearning();
+              } catch(e) { info.textContent=e.message; }
+              finally { setBusy(false); }
+            };
+            row.append(button);
+          }
+          details.append(row);
+        }
+        for (const vote of data.votes) {
+          const line=document.createElement("p");
+          line.textContent=(vote.rating===1?"👍 ":"👎 ")+vote.reason;
+          details.append(line);
+        }
+        box.append(details);
+      }
+      box.hidden=!box.childElementCount;
+    } catch {
+      if (site===state.siteId) {
+        box.hidden=false;
+        box.textContent="Hodnocení teď nelze načíst.";
+      }
+    }
   }
 
   async function loadReviews() {
@@ -1060,6 +1149,7 @@
     try {
       const result=await sendAction("due",{id:p.id});
       if (state.siteId!==site || state.proposal?.id!==p.id) return;
+      if (result.published) chatEl.append(voteForm(p.id,"Jak hodnotíte plánovanou změnu?"));
       if (result.published) addMessage("assistant","Plánovaná změna byla uložena. Ověřte nasazení v Historii.");
       await reloadProposal();
     } catch (e) {
@@ -1145,6 +1235,8 @@
           showProposal(null);
           if (route === "confirm") {
             addMessage("assistant", "Změna uložena: " + (data.message || p.message) + ".");
+            chatEl.append(voteForm(p.id,"Jak hodnotíte uloženou změnu?"));
+            scrollDown();
             verifyAndReport(data.commitSha);
           } else addMessage("assistant", "Návrh zamítnut. Web se nezměnil.");
         } catch (err) {

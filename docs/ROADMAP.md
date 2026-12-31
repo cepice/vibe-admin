@@ -98,11 +98,11 @@ Stav implementace v PR. Šablony nejsou aktivované. Živé kontroly, externí u
 
 ## Fáze 6 · Sebezlepšování
 
-- [ ] Palec nahoru/dolů s důvodem po každé změně. Evidovat i zamítnuté návrhy, vrácené změny a selhání nástrojů s přiměřenou retencí.
-- [ ] Paměť každého webu s omezenou délkou. AI navrhne poznámku, například umístění otevírací doby. Do promptu ji zařadit až po schválení správcem.
-- [ ] V evals/ ukázkový web a asi 30 českých úloh. Ověřit správný soubor, žádné další zásahy, platné HTML, diakritiku i odmítnutí nebezpečných požadavků. CI s mockem, skutečné modely jen ručně.
-- [ ] Seřadit povolené modely podle naměřené úspěšnosti a dostupnosti.
-- [ ] Měsíční GitHub Issue pro majitele s nejčastějšími selháními a návrhy úprav, bez identifikátorů klientů. Systém nikdy sám neupraví svůj kód, pravidla ani oprávnění. Po každé fázi lidská revize Poučení.
+- [x] Palec nahoru/dolů s důvodem po každé změně. Evidovat i zamítnuté návrhy, vrácené změny a selhání nástrojů s přiměřenou retencí.
+- [x] Paměť každého webu s omezenou délkou. AI navrhne poznámku, například umístění otevírací doby. Do promptu ji zařadit až po schválení správcem.
+- [x] V evals/ ukázkový web a asi 30 českých úloh. Ověřit správný soubor, žádné další zásahy, platné HTML, diakritiku i odmítnutí nebezpečných požadavků. CI s mockem, skutečné modely jen ručně.
+- [x] Seřadit povolené modely podle naměřené úspěšnosti a dostupnosti.
+- [x] Měsíční GitHub Issue pro majitele s nejčastějšími selháními a návrhy úprav, bez identifikátorů klientů. Systém nikdy sám neupraví svůj kód, pravidla ani oprávnění. Po každé fázi lidská revize Poučení.
 
 ## Audit funkčnosti a provozu
 

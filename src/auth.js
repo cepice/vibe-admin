@@ -89,7 +89,7 @@ export async function postBody(request, url, service=false) {
 }
 
 // Vlastní provozní limity adminu. Okna jsou společná pro všechny uživatele webu.
-const perMinute = { ticket: 3, plan: 8, quick: 8, upload: 8, revert: 3, tag: 3, zip: 3, verify: 40, "models/refresh": 1, chat: 12, confirm: 12 };
+const perMinute = { feedback: 10, note: 10, ticket: 3, plan: 8, quick: 8, upload: 8, revert: 3, tag: 3, zip: 3, verify: 40, "models/refresh": 1, chat: 12, confirm: 12 };
 export async function checkBudget(env, site, operation) {
   if (!Object.hasOwn(perMinute, operation)) return;
   const now = Date.now();

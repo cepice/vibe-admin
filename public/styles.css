@@ -417,3 +417,8 @@ body.privacy { display: block; height: auto; overflow: auto; }
  .msg.user,.composer button,.backup-row button,.proposal-actions button.confirm {background:#214cad;color:white}
  a {color:#abd0ff}
 }
+.vote {padding:14px;border:1px solid var(--line);background:var(--panel);border-radius:14px;margin:.5rem 0}
+.vote input {display:block;width:100%;font:inherit;background:var(--soft);color:inherit;border:1px solid var(--line-2);border-radius:9px;padding:10px;margin:10px 0}
+.vote button {padding:10px;border-radius:10px;border:1px solid var(--line-2);background:var(--panel);color:inherit;cursor:pointer;margin:2px}
+#learning {overflow-wrap:anywhere}
+#learning summary {cursor:pointer;font-weight:600}

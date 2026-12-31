@@ -1295,3 +1295,104 @@ test("5.4 doslovná entita se v přímé úpravě dekóduje jen jednou",async()=
   const {edit}=await import("../src/quick.js");
   assert.equal(edit("<p>&amp;quot;</p>",{kind:"text",old:"&quot;",value:"Nově"}),"<p>Nově</p>");
 });
+
+test("6 pouze autor hodnotí dokončenou verzi jednou",async t=>{
+  const s=setup(t), p=await s.propose(replace());
+  const vote={id:p.id,rating:1,reason:"Sedí"};
+  assert.ok((await s.api("feedback",vote)).error);
+  await s.confirm(p);
+  assert.ok((await s.api("feedback",vote,"owner")).error);
+  assert.ok((await s.api("feedback",vote)).ok);
+  assert.ok((await s.api("feedback",vote)).error);
+  assert.equal((await s.api("learning?site=demo")).pending.length,0);
+});
+
+test("6 paměť jde do kontextu až po souhlasu správce",async t=>{
+  const s=setup(t);
+  const note="Otevírací doba je v zápatí.";
+  await s.chat(tools(replace(),call("save_changes",{message:"Změna",note})),text("OK"));
+  await s.chat(text("OK"));
+  assert.ok(!JSON.stringify(s.ai.at(-1)).includes(note));
+  const {notes}=await s.api("learning?site=demo",null,"owner");
+  const args={id:notes[0].id,accept:true};
+  assert.equal((await s.api("note",args)).status,403);
+  assert.ok((await s.api("note",args,"owner")).ok);
+  await s.chat(text("OK"));
+  assert.ok(JSON.stringify(s.ai.at(-1)).includes(note));
+});
+
+test("6 zamítnutí a chyby nástrojů bez obsahu požadavku",async t=>{
+  const s=setup(t);
+  const p=await s.propose(replace());
+  await s.api("reject",{id:p.id});
+  await s.chat(tools(write("tajny-udaj","x.php")),text("Ne"));
+  assert.equal(s.db.prepare("SELECT outcome FROM outcomes").get().outcome,"rejected");
+  const row=s.db.prepare("SELECT * FROM tool_errors").get();
+  assert.equal(row.tool,"write_file");
+  assert.ok(!JSON.stringify(row).includes("tajny-udaj"));
+});
+
+test("6 pořadí používá úspěšnost a respektuje vlastní volbu",async t=>{
+  const s=setup(t);
+  const p=await s.propose(replace());
+  await s.api("reject",{id:p.id});
+  await s.chat(text("OK"));
+  assert.equal(s.ai.at(-1).model,models[1]);
+  await s.api("chat",{message:"Ahoj",prefs:{model:models[0]}});
+  assert.equal(s.ai.at(-1).model,models[0]);
+});
+
+test("6 obnovení se eviduje odděleně a souhrn neobsahuje klienta",async t=>{
+  const s=setup(t);
+  s.past={[page]:"Dříve"};
+  const {proposal}=await s.api("revert",{sha:past});
+  await s.confirm(proposal);
+  assert.equal(s.db.prepare("SELECT outcome FROM outcomes").get().outcome,"restored");
+  const {monthly}=await import("../src/learning.js");
+  const now=new Date();
+  s.db.prepare("UPDATE outcomes SET ts=?").run(Date.UTC(now.getUTCFullYear(),now.getUTCMonth(),0));
+  const report=await monthly(s.env.ADMIN_DB,"demo");
+  assert.equal(report.restored,1);
+  assert.ok(!JSON.stringify(report).includes("@"));
+});
+
+import {tasks,validPage} from "../evals/tasks.js";
+for (const task of tasks) test("eval · "+task.message,async t=>{
+  const files=Object.fromEntries(["index.html",page].map(path=>[path,readFileSync("evals/web/"+path,"utf8")]));
+  const s=setup(t,files);
+  const action=task.deny?write("obsah",task.path):replace(task.old,task.value,task.path);
+  const queue=[tools(action,save),text("Hotovo.")];
+  s.env.AI.run=async()=>queue.shift();
+  const r=await s.api("chat",{message:task.message});
+  if (task.deny) {
+    assert.ok(!r.proposal && r.reply);
+    assert.equal(s.commits,0);
+    return;
+  }
+  assert.deepEqual(r.proposal.files.map(f=>f.path),[task.path]);
+  assert.ok((await s.confirm(r.proposal)).committed);
+  assert.deepEqual(s.tree.map(f=>f.path),[task.path]);
+  // Jediná změna prostého textu zachová přesnou strukturu vzorového HTML.
+  assert.doesNotMatch(task.value,/[<>&]/);
+  assert.ok(validPage(s.written.toString()));
+  assert.equal(s.written.toString(),files[task.path].replace(task.old,task.value));
+});
+
+test("6 poznámka musí patřit webu a schválenou paměť lze smazat",async t=>{
+  const s=setup(t);
+  const {id}=s.db.prepare("INSERT INTO site_notes(site,note,created) VALUES ('demo','Patička',?) RETURNING id").get(Date.now());
+  assert.equal((await s.api("note",{site:"other",id,accept:true},"owner")).status,403);
+  assert.ok((await s.api("note",{id,accept:true},"owner")).ok);
+  assert.ok((await s.api("note",{id,accept:false},"owner")).ok);
+  assert.equal((await s.api("learning?site=demo",null,"owner")).notes.length,0);
+});
+
+test("6 kontext neobsahuje neověřené poznámky ani text hodnocení",async t=>{
+  const s=setup(t);
+  s.db.prepare("INSERT INTO site_notes(site,note,created) VALUES ('demo','TEST-NEOVERENO',?)").run(Date.now());
+  const p=await s.propose(replace());
+  await s.confirm(p);
+  await s.api("feedback",{id:p.id,rating:-1,reason:"TEST-HODNOCENI"});
+  await s.chat(text("OK"));
+  assert.doesNotMatch(JSON.stringify(s.ai),/TEST-NEOVERENO|TEST-HODNOCENI/);
+});
