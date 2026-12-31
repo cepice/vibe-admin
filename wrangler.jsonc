@@ -9,10 +9,8 @@
   // Doplň ID svého Cloudflare účtu (uvidíš ve `npx wrangler whoami`).
   // "account_id": "<account-id>",
 
-  // Workers AI (free tier) + KV pro rate limit, logy použití, návrhy změn a zdraví modelů.
   "ai": { "binding": "AI" },
-  // Vytvoř KV namespace: npx wrangler kv namespace create ADMIN_KV → id níže.
-  "kv_namespaces": [{ "binding": "ADMIN_KV", "id": "<kv-namespace-id>" }],
+
   "d1_databases": [{ "binding": "ADMIN_DB", "database_name": "vibe-admin", "database_id": "<d1-database-id>" }],
 
   "assets": {

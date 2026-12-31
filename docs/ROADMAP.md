@@ -58,13 +58,17 @@ Kontrola zdrojů 30. 12. 2026. Kvůli [konzistenci KV](https://developers.cloudf
 
 ## Fáze 3 · Spolehlivost zdarma
 
-- [ ] **3.1** Datum záloh z názvu tagu nebo D1. Vyřadit dotaz na každý tag, vyřešit kolize a stránkování. Otestovat více než 46 i 100 tagů.
-- [ ] **3.2** Sdílet načtený obsah podle revize a cesty během požadavku. Pro text použít vložený obsah ve stromu GitHubu. Počítat subrequesty včetně opakování a přesměrování, včas upozornit a ponechat rezervu na dokončení. Neúplný strom nesmí působit jako úplný.
-- [ ] **3.3** Diff počítat v prohlížeči, tam také zmenšit obrázky. Změřit CPU Workeru při uploadu a velkých souborech. Zachovat serverové ověření přesného výsledku.
-- [ ] **3.4** Přesunout limity, logy a návrhy z KV do D1 s migrací, expirací, testy souběhu a postupem návratu. Počítat i indexy a velikost řádku. Navázat na datový model Fáze 4.
-- [ ] **3.5** Zmenšit opakovaný kontext, přidat nástroj hledání textu a práce s úryvky. Porovnat úspornější modely na stejných úlohách. Ukazovat odhad zbývajícího rozpočtu účtu a webu se vstupem i výstupem.
-- [ ] **3.6** Testovat modely hlavně po selhání, sdílet výsledky, dodržet pauzy a zabránit souběžným sondám.
-- [ ] **3.7** Postupně rozdělit src/index.js na auth, routes, ai, tools, github, store, policy a preview. Pokrýt existující rozhraní testy.
+- [x] **3.1** Datum záloh z názvu tagu nebo D1. Vyřadit dotaz na každý tag, vyřešit kolize a stránkování. Otestovat více než 46 i 100 tagů.
+- [x] **3.2** Sdílet načtený obsah podle revize a cesty během požadavku. Pro text použít vložený obsah ve stromu GitHubu. Počítat subrequesty včetně opakování a přesměrování, včas upozornit a ponechat rezervu na dokončení. Neúplný strom nesmí působit jako úplný.
+- [x] **3.3** Diff počítat v prohlížeči, tam také zmenšit obrázky. Změřit místní CPU při uploadu a velkých souborech. Zachovat serverové ověření přesného výsledku.
+- [x] **3.4** Přesunout limity, logy a návrhy z KV do D1 s migrací, expirací, testy souběhu a postupem návratu. Počítat i indexy a velikost řádku. Navázat na datový model Fáze 4.
+- [x] **3.5** Zmenšit opakovaný kontext, přidat nástroj hledání textu a práce s úryvky. Porovnat cenu stejných úloh s náhradami modelů. Ukazovat odhad zbývajícího rozpočtu účtu a webu se vstupem i výstupem.
+- [x] **3.6** Testovat modely hlavně po selhání, sdílet výsledky, dodržet pauzy a zabránit souběžným sondám.
+- [x] **3.7** Postupně rozdělit src/index.js na auth, routes, ai, tools, github, store, policy a preview. Pokrýt existující rozhraní testy.
+
+[Výsledky, zdroje, spotřeba a měření](LIMITY.md) · [Přechod a návrat](../README.md)
+
+- [ ] Po souhlasu majitele ověřit účtovaný čas CPU na Workers Free a reálnou úspěšnost modelů. Místní měření a simulované odpovědi tyto hodnoty neprokazují.
 
 ## Fáze 4 · Následná správa, priorita majitele
 

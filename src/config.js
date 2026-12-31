@@ -20,6 +20,7 @@ export const SITES = {
     repo: "tvuj-ucet/demo-web",
     branch: "main",
     extensions: ["html", "htm", "css", "js", "mjs", "jpg", "jpeg", "png", "webp", "avif", "gif", "ico", "pdf", "woff", "woff2", "ttf"],
+    dailyNeurons: 10000, // Místní odhad, celková bezplatná kvóta je společná pro účet.
     dailyBudget: 500, // Počet náročných požadavků za den UTC, nula vypne operace.
     webDirs: ["", "assets", "css", "js", "images", "blog"],
     webFiles: ["style.css", "styles.css", "app.js", "script.js", "favicon.ico"],

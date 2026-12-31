@@ -1,4 +1,4 @@
-import { PublicError } from "./security.js";
+import { PublicError } from "./auth.js";
 
 export const textFile = path => /\.(?:html?|css|m?js|txt)$/i.test(path);
 export const assetFile = path => /\.(?:png|jpe?g|gif|webp|avif|ico|pdf|woff2?|ttf)$/i.test(path);

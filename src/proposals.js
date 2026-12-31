@@ -1,31 +1,33 @@
-import { isAdmin, PublicError } from "./security.js";
+import { isAdmin, PublicError } from "./auth.js";
 import { validateChanges } from "./policy.js";
 
-// KV neumí podmíněný zápis. V D1 proto měníme verzi jediným SQL příkazem.
+// Obsah a verze v D1 se mění společně.
 // Souběžné požadavky si nesmějí navzájem přepsat už schválenou verzi.
 const TTL = 3600;
 const unavailable = "Návrh už není aktuální. Obnovte stránku a zkontrolujte poslední návrh.";
 const conflict = "Web se mezitím změnil. Původní návrh zamítněte a zadejte úpravu znovu.";
-const key = id => "draft-v2:" + id;
+
 
 export function proposalStore(env, site, email) {
   const db = env.ADMIN_DB;
-  const kv = env.ADMIN_KV;
-  if (!db || !kv) throw new PublicError("Úložiště návrhů není nastavené. Kontaktujte správce.");
+
+  if (!db) throw new PublicError("Úložiště návrhů není nastavené. Kontaktujte správce.");
   const who = [site.id, email];
 
   async function slot() {
-    return db.prepare("SELECT * FROM proposal_slots WHERE site=? AND author=? AND expires>?")
+    return db.prepare("SELECT * FROM proposals WHERE site=? AND author=? AND expires>?")
       .bind(...who, Date.now()).first();
   }
 
   async function change(sql, ...params) {
-    const result = await db.prepare(sql).bind(...params).run();
-    if (result.meta.changes !== 1) throw new PublicError(unavailable);
+    const result = await db.prepare(sql + " RETURNING id").bind(...params).first();
+    if (!result) throw new PublicError(unavailable);
   }
 
   async function load(row) {
-    const p = await kv.get(key(row.id), "json");
+    const { results } = await db.prepare("SELECT value FROM proposal_parts WHERE id=? ORDER BY part").bind(row.id).all();
+    const p = results.length && JSON.parse(results.map(r=>r.value).join(""));
+
     if (!p || p.id !== row.id || p.site !== site.id || p.email !== row.author || p.expires <= Date.now()) {
       throw new PublicError("Návrh se nepodařilo načíst. Zkuste to za chvíli znovu.");
     }
@@ -49,15 +51,24 @@ export function proposalStore(env, site, email) {
     const review = proposal.view.risks.length ? 1 : 0;
     const value = JSON.stringify({ ...proposal, site: site.id, email, expires });
     if (new TextEncoder().encode(value).length > 20 * 1024 * 1024) throw new PublicError("Návrh je příliš velký. Rozdělte jej na části.");
-    await kv.put(key(id), value, { expirationTtl: TTL });
-    if (previous) {
-      await change("UPDATE proposal_slots SET id=?, expires=?, review=?, approved_by=NULL WHERE site=? AND author=? AND id=? AND state='draft' AND expires>?",
-        id, expires, review, ...who, previous.id, now);
-    } else {
-      await change("INSERT INTO proposal_slots(site,author,id,state,expires,review) VALUES (?,?,?,'draft',?,?) " +
-        "ON CONFLICT(site,author) DO UPDATE SET id=excluded.id,state='draft',commit_sha=NULL,expires=excluded.expires,review=excluded.review,approved_by=NULL " +
-        "WHERE state IN ('done','rejected') OR expires<=?", ...who, id, expires, review, now);
+    const claim = previous
+      ? db.prepare("UPDATE proposals SET id=?, expires=?, review=?, approved_by=NULL WHERE site=? AND author=? AND id=? AND state='draft' AND expires>? RETURNING id")
+          .bind(id, expires, review, ...who, previous.id, now)
+      : db.prepare("INSERT INTO proposals(site,author,id,state,expires,review) VALUES (?,?,?,'draft',?,?) " +
+          "ON CONFLICT(site,author) DO UPDATE SET id=excluded.id,state='draft',commit_sha=NULL,expires=excluded.expires,review=excluded.review,approved_by=NULL " +
+          "WHERE state IN ('done','rejected') OR expires<=? RETURNING id").bind(...who,id,expires,review,now);
+    // Jeden batch je transakce. Bez získání verze se nesmí zapsat ani první část.
+    const statements = [claim];
+    for (let start=0; start<value.length;) {
+      let end = Math.min(start+400000,value.length);
+      if (/[\uD800-\uDBFF]/.test(value[end-1])) end--;
+      statements.push(db.prepare("INSERT INTO proposal_parts SELECT id,?,? FROM proposals WHERE site=? AND author=? AND id=?")
+        .bind(statements.length,value.slice(start,end),...who,id));
+      start=end;
     }
+    statements.push(db.prepare("DELETE FROM proposals WHERE expires<=?").bind(now));
+    const [result] = await db.batch(statements);
+    if (!result.results.length) throw new PublicError(unavailable);
   }
 
   function requireAdmin() {
@@ -65,7 +76,7 @@ export function proposalStore(env, site, email) {
   }
 
   async function forView(id) {
-    const row = await db.prepare("SELECT * FROM proposal_slots WHERE site=? AND id=? AND state='draft' AND expires>?")
+    const row = await db.prepare("SELECT * FROM proposals WHERE site=? AND id=? AND state='draft' AND expires>?")
       .bind(site.id, id, Date.now()).first();
     if (!row) throw new PublicError(unavailable, 409);
     if (row.author !== email) requireAdmin();
@@ -76,7 +87,7 @@ export function proposalStore(env, site, email) {
 
   async function reviews() {
     requireAdmin();
-    const { results } = await db.prepare("SELECT * FROM proposal_slots WHERE site=? AND state='draft' AND review=1 AND expires>? ORDER BY expires LIMIT 20")
+    const { results } = await db.prepare("SELECT * FROM proposals WHERE site=? AND state='draft' AND review=1 AND expires>? ORDER BY expires LIMIT 20")
       .bind(site.id, Date.now()).all();
     const proposals = [];
     for (const row of results) {
@@ -90,15 +101,15 @@ export function proposalStore(env, site, email) {
     requireAdmin();
     const { view } = await forView(id);
     if (view.incomplete || !view.risks.length) throw new PublicError(unavailable);
-    await change("UPDATE proposal_slots SET approved_by=? WHERE site=? AND id=? AND state='draft' AND review=1 AND expires>?",
+    await change("UPDATE proposals SET approved_by=? WHERE site=? AND id=? AND state='draft' AND review=1 AND expires>?",
       email, site.id, id, Date.now());
     return { ok: true };
   }
 
   async function reject(id) {
-    await change("UPDATE proposal_slots SET state='rejected' WHERE site=? AND author=? AND id=? AND state='draft' AND expires>?",
+    await change("UPDATE proposals SET state='rejected' WHERE site=? AND author=? AND id=? AND state='draft' AND expires>?",
       ...who, id, Date.now());
-    await kv.delete(key(id)).catch(() => {});
+
     return { ok: true };
   }
 
@@ -120,7 +131,7 @@ export function proposalStore(env, site, email) {
           p.changes.some(c => c.blob !== (current.get(c.path) ?? null))) throw new PublicError(conflict);
       // Nejprve vytvořit nedostupný commit, pak rezervovat jeho SHA před posunem větve.
       sha = await gh.prepare(head, p.changes, p.view.message);
-      await change("UPDATE proposal_slots SET state='publishing',commit_sha=? WHERE site=? AND author=? AND id=? AND state='draft' AND expires>?",
+      await change("UPDATE proposals SET state='publishing',commit_sha=? WHERE site=? AND author=? AND id=? AND state='draft' AND expires>?",
         sha, ...who, id, Date.now());
     }
     // Po ztrátě odpovědi pokračujeme výhradně se stejným SHA.
@@ -132,12 +143,12 @@ export function proposalStore(env, site, email) {
         const latest = await gh.head();
         if (latest.commitSha !== sha) {
           if (latest.commitSha === p.base && [401, 403, 422].includes(error.status)) {
-            await change("UPDATE proposal_slots SET state='draft',commit_sha=NULL WHERE site=? AND author=? AND id=? AND state='publishing'",
+            await change("UPDATE proposals SET state='draft',commit_sha=NULL WHERE site=? AND author=? AND id=? AND state='publishing'",
               ...who, id);
             throw new PublicError("GitHub odmítl zápis. Požádejte správce o kontrolu oprávnění a pravidel větve.");
           }
           if (latest.commitSha === p.base) throw new PublicError("Uložení se nepodařilo ověřit. Zkuste potvrzení zopakovat.");
-          await change("UPDATE proposal_slots SET state='rejected' WHERE site=? AND author=? AND id=? AND state='publishing'",
+          await change("UPDATE proposals SET state='rejected' WHERE site=? AND author=? AND id=? AND state='publishing'",
             ...who, id);
           throw new PublicError(conflict);
         }
@@ -145,9 +156,9 @@ export function proposalStore(env, site, email) {
     }
     // Už uloženou změnu nesmíme kvůli úklidu hlásit jako neúspěšnou.
     try {
-      await change("UPDATE proposal_slots SET state='done' WHERE site=? AND author=? AND id=? AND state='publishing'",
+      await change("UPDATE proposals SET state='done' WHERE site=? AND author=? AND id=? AND state='publishing'",
         ...who, id);
-      await kv.delete(key(id));
+
     } catch { console.warn("Úklid dokončeného návrhu se nezdařil."); }
     return { ...receipt(sha), message: p.view.message };
   }

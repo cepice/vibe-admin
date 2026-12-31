@@ -13,7 +13,7 @@
     <p>Správa webu používá vaši e-mailovou adresu k přihlášení přes Cloudflare Access a k ověření, které weby smíte upravovat. Do chatu nevkládejte hesla, klíče ani citlivé údaje lidí.</p>
 
     <h2>Co dostane umělá inteligence</h2>
-    <p>Aby mohla připravit úpravu, dostane zadání, až deset předchozích zpráv, případně vybraný úryvek stránky, název a adresu webu, pravidla, názvy souborů a informace o rozpracované změně. Může si přečíst text spravovaných souborů, včetně údajů, které jsou na stránce. U nahraných příloh může vidět název a cestu.</p>
+    <p>Aby mohla připravit úpravu, dostane zadání, až šest předchozích zpráv, případně vybraný úryvek stránky, název a adresu webu, pravidla, názvy souborů a informace o rozpracované změně. Může si přečíst text spravovaných souborů, včetně údajů, které jsou na stránce. U nahraných příloh může vidět název a cestu.</p>
     <p>Výchozí službou je Cloudflare Workers AI. Podle nastavení můžete použít OpenAI, Groq, OpenRouter a jeho dodavatele nebo správcem povolené Google Gemini. Pokud první model selže, může zadání dostat další model. Poskytovatelé mají různé podmínky ukládání a dalšího použití dat.</p>
 
     <h2>Co zůstane v zařízení</h2>
@@ -22,9 +22,9 @@
 
     <h2>Co uchovává server</h2>
     <ul>
-      <li>Návrh s obsahem souborů, přílohami a autorem je platný jednu hodinu. Návrh s rizikovými změnami může zkontrolovat správce webu. Údaje o verzi, autorovi a schválení zůstávají v databázi do přepsání dalším návrhem nebo do odstranění správcem.</li>
-      <li>Pro přehled a odhad doby úpravy evidujeme nejvýše 80 použití AI za posledních sedm dní. Záznam obsahuje web, typ operace, označení modelu, výsledek, čas a dobu zpracování. Vlastní model označujeme jako vlastní. Přehled vidí uživatelé daného webu.</li>
-      <li>Limit zpráv podle e-mailu se uchovává 48 hodin od zápisu, stav modelů sedm dní. Souhrnné počty požadavků webu za minutu a den se při příštím použití v dalším období přepíšou.</li>
+      <li>Návrh s obsahem souborů, přílohami a autorem je platný jednu hodinu. Návrh s rizikovými změnami může zkontrolovat správce webu. Po potvrzení nebo zamítnutí se obsah odstraní. Po hodině návrh nelze použít. Prošlé záznamy se smažou při dalším chatu nebo uložení návrhu.</li>
+      <li>Pro přehled a odhad doby úpravy zobrazujeme použití AI za posledních sedm dní. Záznam obsahuje web, typ operace, označení modelu, výsledek, čas, dobu zpracování a odhad spotřeby. Starší záznamy se mažou při dalším zápisu. Vlastní model označujeme jako vlastní. Přehled vidí uživatelé daného webu.</li>
+      <li>Limit zpráv podle e-mailu se uchovává 48 hodin od zápisu, stav modelů platí sedm dní. Starší údaje se čistí při dalším chatu nebo kontrole modelů. Souhrnné počty požadavků webu za minutu a den se při příštím použití v dalším období přepíšou.</li>
       <li>Při chybách zaznamenává aplikace technické údaje, například ID chyby, stav odpovědi a důvod přepnutí modelu. Provozní logy přihlášení, serveru, nasazení a služeb AI mají vlastní dobu uchování podle nastavení provozovatele a poskytovatele.</li>
     </ul>
 

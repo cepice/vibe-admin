@@ -33,7 +33,7 @@ GitHub repo webu  ──►  GitHub Action  ──►  hosting (FTP/FTPS nebo Cl
 
 ## Co potřebuješ
 
-- **Cloudflare účet** (free stačí): Workers, KV, D1, Workers AI (10 000 neuronů/den), Zero Trust / Access (Google login, free do 50 uživatelů).
+- **Cloudflare účet** (free stačí): Workers, D1, Workers AI (10 000 neuronů/den), Zero Trust / Access (Google login, free do 50 uživatelů).
 - **GitHub účet** (free) – jedno privátní repo na každý web + Actions (sdílený kredit podle [aktuálního tarifu](https://docs.github.com/en/billing/concepts/product-billing/github-actions)).
 - **GitHub fine-grained token** na repa webů (Contents: Read and write, Actions: Read).
 - Pro bezplatný provoz v EHP používej Workers AI. [Podmínky Gemini API](https://aistudio.google.com/docs/terms) vyžadují pro klientské aplikace v EHP aktivní billing. Bez rozhodnutí majitele nepřidávej klíč ani přes Nastavení.
@@ -65,12 +65,11 @@ Výchozí Workers AI Google klíč nepotřebuje. Pouze majitel může po ověře
 ```bash
 npm install
 npx wrangler login
-npx wrangler kv namespace create ADMIN_KV     # → id
 npx wrangler d1 create vibe-admin             # jen při prvním zřízení
 ```
 V soukromé konfiguraci Wrangleru doplň následující hodnoty. Do veřejného repa je nikdy neukládej.
 - `account_id` (uvidíš v `npx wrangler whoami`),
-- `kv_namespaces[0].id` a `d1_databases[0].database_id` (z předchozího kroku),
+- `d1_databases[0].database_id` (z předchozího kroku),
 - `routes` – admin adresa (doména musí být ve tvém Cloudflare účtu),
 - `vars.TEAM_DOMAIN` ve tvaru `https://tym.cloudflareaccess.com` bez koncového lomítka a `vars.POLICY_AUD` z nastavení Access aplikace. Pro jednu aplikaci použij řetězec, pro víc aplikací objekt podle hostitele, například `{"prvni.invalid":"aud-prvni","druhy.invalid":"aud-druhe"}`. Nepoužívej společný seznam publik pro různé aplikace.
 - `vars.SITE_ADMINS` jako objekt, například `{"demo":["spravce@example.invalid"]}`. Uživatel musí mít web zároveň v `USERS` a povolený v Access. Bez správce nelze rizikový návrh zveřejnit. Skutečné hodnoty udržuj v soukromé kopii mimo veřejné repo.
@@ -105,15 +104,19 @@ Otevři admin adresu, přihlas se Googlem a vyzkoušej: krátký dotaz, úpravu 
 4. Když má web vlastní admin adresu: přidat ji do `routes` a vytvořit pro ni Access aplikaci (policy s e-maily).
 5. `npx wrangler deploy`.
 
-## Návrhy a přechod na Fázi 2
+## Návrhy a přechod na Fázi 3
 
-- Před přechodem dokonči nebo zamítni staré návrhy. Při rozpracovaném ukládání ověř také poslední commit. Při zastavených zápisech aplikuj migrace 0001 a 0002 podle kroku 4. Druhá odmítne staré rozpracované návrhy bez kontroly rizik, přidá schvalování a tabulku `request_limits`. Po přechodu obnov otevřené záložky.
+- Majitel nejdřív omezí přístup, zastaví nové zápisy a ověří dokončení publikací. Uzavře všechny návrhy nebo nechá vypršet hodinu platnosti. Po záloze databáze aplikuje migrace v pořadí 0001 až 0003 podle kroku 4. Migrace 0003 zneplatní staré rozpracované verze. Obsah, čítače a přehledy KV se nekopírují. Po přechodu začíná odhad AI od nuly, skutečná kvóta se tím neobnoví. Zachovej původní namespace pro případ návratu.
+- Nový Worker a PWA patří k sobě. Po aktualizaci obnov karty. Při návratu znovu zastav zápisy, zkontroluj poslední commity a uzavři návrhy. Obnov Worker i PWA Fáze 2 se stejnou vazbou ADMIN_KV. Ponech rozšířené tabulky D1. Před opětovným přechodem dej starým návrhům čas vypršet. Návrat nemění historii klientských webů.
+
 - Jeden uživatel má na webu jeden návrh. Další zpráva ho upřesní. Rozpracovanou verzi lze zamítnout nebo pokračovat v chatu. Nový chat vymaže místní historii, aktivní návrh zůstává. Po změně větve včetně jiného souboru návrh zamítni a zopakuj zadání.
-- [KV neposkytuje atomické změny](https://developers.cloudflare.com/kv/concepts/how-kv-works/). Tabulka `proposal_slots` v D1 proto podmíněným zápisem hlídá aktuální verzi a SHA připravovaného commitu. Bez migrace chat a návrhy bezpečně skončí chybou. D1 uchovává nejvýše jeden řádek na dvojici web a e-mail. Po hodině záznam přestane platit, metadata zůstanou do přepsání příštím návrhem. Obsah v KV vyprší po hodině. Při krátké prodlevě KV obnov stránku.
-- Textové úpravy podporují UTF-8 do 512 KiB. AI čte nejvýše 48 000 jednotek UTF-16 najednou, může vybrat řádky od 1 včetně. Delší soubor upravuje přes přesnou náhradu. Hromadná náhrada pracuje až s 24 spravovanými HTML stránkami v dávce. To jsou místní ochranné meze aplikace, výkon ve Free je třeba změřit.
+- V D1 hlídá tabulka `proposals` jedinou verzi na web a autora. Části obsahu se zapisují společně v transakci. Při výpadku zůstane předchozí verze. Potvrzení i zamítnutí odstraní obsah, potvrzené SHA dovoluje opakovat dotaz po ztrátě spojení. Platnost je jedna hodina. Fyzický úklid po expiraci proběhne při dalším chatu nebo zápisu návrhu.
+
+- Textové úpravy podporují UTF-8 do 512 KiB. AI čte nejvýše 8 000 jednotek UTF-16 najednou, může vybrat řádky od 1 včetně. Delší soubor upravuje přes přesnou náhradu. Hromadná náhrada pracuje až s 24 spravovanými HTML stránkami v dávce. To jsou místní ochranné meze aplikace, výkon ve Free je třeba změřit.
 - Před přidáním webu nastav u každého webu `webDirs` podle struktury repa. Složky se procházejí včetně podsložek. Prázdný řetězec povolí jen kořen, tam se obnovuje HTML a položky `webFiles`. Platí i omezení typů v `managedFile`. Skryté cesty, symlinky a workflow se neobnovují. Zkontroluj, zda se spravované složky nepřekrývají s jiným webem.
 - U vlastního workflow nastav `workflow` na jméno souboru bez složky. Jinak se hledají šablony `deploy-ftp.yml` a `deploy-cf.yml` pro danou větev, push a SHA. Prohlížeč provede nejvýše 36 dotazů, během čekání s odstupem 3 s. Po nasazení se kontrolují nejvýše tři změněné cesty na dotaz. Smazaný soubor má vrátit 404 nebo 410. Přepis adres, optimalizace obsahu či cache hostingu mohou způsobit neshodu i po úspěšném běhu. Při neúplném seznamu souborů zůstane výsledek neověřený.
-- Při návratu k dřívějšímu Workeru nejdřív uzavři návrhy a počkej na expiraci starých klíčů. Vrať společně Worker i PWA a obnov záložky. Nové návrhy mají vlastní jmenný prostor. Ve Fázi 1 ponech rozšířené tabulky D1. Před opětovným přechodem na Fázi 2 nech staré návrhy vypršet. Při návratu se ztratí ochrany Fáze 2, přístup omez v Access a nenechávej dostupný původní náhled. Návrat Workeru nevrací již uložené změny klientských webů.
+- Zálohy se načítají po 12 položkách. U štítků adminu pochází datum z názvu v UTC, u ostatních může chybět. Při vytvoření se neprochází historie. Po kolizi má název náhodnou koncovku.
+- Rozdíl i počty řádků se dopočítají až při rozbalení v prohlížeči. JPEG do 25 MiB prohlížeč před odesláním zkusí zmenšit na delší stranu nejvýše 1920 px, použije menší výsledek. Server vždy kontroluje velikost, formát a cestu.
 
 ## Jak se uvnitř co řeší
 
@@ -124,7 +127,7 @@ Otevři admin adresu, přihlas se Googlem a vyzkoušej: krátký dotaz, úpravu 
 - [Workers AI](https://developers.cloudflare.com/workers-ai/platform/pricing/) sdílí 10 000 neuronů denně. Formáty tří modelů a omezení ověření uvádí [plán](docs/ROADMAP.md).
 
 - Když model vrátí 429, Worker si ho poznamená (denní limit → 6 h pauza, minutový → 90 s) a příště ho přeskočí.
-- Chyby modelů se vyhodnocují při chatu. Ruční kontrola v Nastavení spotřebovává kvótu každého testovaného modelu a opakuje výsledek mladší než deset minut. Bez nového cronu.
+- Chyby modelů se vyhodnocují při chatu. Ruční kontrola má společný odstup deset minut a testuje neznámé nebo dříve chybující modely po skončení pauzy. Bez nového cronu.
 
 - Workers AI modely jsou dobré na dotazy a `replace_text` (přesnou náhradu úseku), ale celý soubor přepisují nespolehlivě – proto nástroj `replace_text` preferuje prompt.
 
@@ -136,11 +139,9 @@ Otevři admin adresu, přihlas se Googlem a vyzkoušej: krátký dotaz, úpravu 
 - Změny skriptů, stránek s aktivním obsahem, formuláři, rámci nebo možným přesměrováním se kontrolují konzervativně včetně starších značek. Správce otevře **Historie → Ke schválení** a zkontroluje celý rozdíl. Schválí konkrétní verzi. Autor použije **Ověřit schválení** a **Potvrdit změnu**. Úprava schválení ruší.
 - Místní limity na web za kalendářní minutu jsou 8 nahrání, 3 obnovy, 3 zálohy, 3 stažení ZIP, 40 kontrol nasazení, 1 kontrola modelů, 12 zpráv a 12 potvrzení. Sdílený denní počet těchto požadavků je standardně 500 podle UTC. I neúspěšný pokus může odečíst požadavek. Tyto limity nezaručují dostupnost kvót poskytovatelů.
 
-### Datové klíče v KV (`ADMIN_KV`)
-- `rl:<email>` – rate limit (časy za poslední minutu + denní počet),
-- `usage:recent` – nejvýše 80 použití AI za 7 dní bez ukládání e-mailu do nových záznamů,
-- `draft-v2:<uuid>` – návrh změny k potvrzení (TTL 1 h),
-- `ai:health` – výsledky kontroly modelů.
+### Spotřeba a data
+
+V Nastavení uvidíš odhad zbývající kvóty Workers AI na účtu a na webu. Zahrnuje pouze záznamy tohoto adminu od půlnoci UTC. `dailyNeurons` nastaví rozpočet webu. Modely sdílejí kvótu účtu. Odchylky mohou způsobit souběh, další aplikace, neúplné počty tokenů a výpadek evidence. Podrobnosti, měření a datové tabulky popisuje [Fáze 3](docs/LIMITY.md).
 
 ### API endpointy
 | metoda | cesta | co dělá |
@@ -165,16 +166,22 @@ Otevři admin adresu, přihlas se Googlem a vyzkoušej: krátký dotaz, úpravu 
 ## Struktura projektu
 ```
 src/config.js       weby + uživatelé (jediná věc, kterou měníš při přidání webu)
-src/security.js     ověření Access, POST a rozpočty
+src/auth.js     ověření Access, POST a rozpočty
 src/policy.js       povolené cesty, přílohy a rizika
 src/preview.js      izolovaný náhled a výběr prvku
-src/index.js        Worker: chat, AI providery, GitHub, historie, KV
+src/index.js        vstup Workeru a společná obsluha chyb
+src/routes.js       rozhraní API a chat
+src/ai.js           modely, kontext a kontroly
+src/tools.js        nástroje AI a čtení souborů
+src/github.js       GitHub, zálohy, historie a ověření
+src/store.js        D1, spotřeba a čítače
+src/budget.js       počítání síťových požadavků
 src/proposals.js    verze a potvrzení návrhů
 migrations/         postupné změny D1
 test/               izolované regresní testy
 public/             UI (chat, historie, náhled, nastavení) + PWA (manifest, SW, ikony)
 templates/          šablony GitHub Actions (FTP/FTPS, Cloudflare)
-wrangler.jsonc      konfigurace Workeru (routes, KV, D1, AI binding, výchozí modely)
+wrangler.jsonc      konfigurace Workeru (routes, D1, AI binding, výchozí modely)
 ```
 
 ## Lokální vývoj
