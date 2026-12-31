@@ -17,3 +17,7 @@
 Rychlé akce fungují bez AI na stránkách připravených správcem. Pro samostatnou změnu označte v Náhledu jednoduchý text a vyberte Upravit text. Opakované údaje mohou vyžadovat pomoc správce. Přes Rychlé akce můžete také vložit fotku s popiskem, diktovat zprávu, zobrazit měsíční přehled nebo poslat dotaz správci.
 
 U návrhu rozbalte Uložit na později. Koncept zůstane 30 dní. Novou verzi po úpravě uložte znovu. Pokud správce povolil plánování, zadáváte nejdřívější místní čas. Naplánováním povolíte zveřejnění bez dalšího potvrzení. Může přijít později podle běhu kontroly. Při změně webu se původní návrh nepřepíše přes novější verzi. V Historii můžete tlačítkem Vrátit poslední změnu připravit návrat k předchozí verzi.
+
+## Hodnocení
+
+Po uložení změny vyberte palec nahoru nebo dolů a krátce vysvětlete proč. Později můžete hlasovat v Historii. Neuvádějte hesla, klíče ani osobní údaje. Hodnocení uvidí správce webu. Pokud chcete něco řešit přímo, použijte Poslat dotaz správci.

@@ -1,6 +1,6 @@
 import {execFileSync} from "node:child_process";
 import {readFileSync,readdirSync} from "node:fs";
-for (const dir of ["src","public","test","scripts","templates","templates/private",".github/workflows"]) {
+for (const dir of ["src","public","test","evals","scripts","templates","templates/private",".github/workflows"]) {
   for (const name of readdirSync(dir)) {
     const file=dir+"/"+name;
     if (name.endsWith(".js")) {

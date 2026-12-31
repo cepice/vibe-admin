@@ -63,7 +63,13 @@ export function proposalStore(env, site, email) {
           "ON CONFLICT(site,author) DO UPDATE SET due=NULL,saved=0,id=excluded.id,state='draft',commit_sha=NULL,expires=excluded.expires,review=excluded.review,approved_by=NULL " +
           "WHERE state IN ('done','rejected') OR expires<=? RETURNING id").bind(...who,id,expires,review,now);
     // Jeden batch je transakce. Bez získání verze se nesmí zapsat ani první část.
-    const statements = [claim];
+    const statements = [claim,db.prepare("UPDATE proposals SET model=?,restoration=? WHERE site=? AND author=? AND id=?")
+      .bind(proposal.model||null,proposal.restore?1:0,...who,id)];
+    if (proposal.note) statements.push(db.prepare(`INSERT INTO site_notes(site,note,created)
+      SELECT site,?,? FROM proposals WHERE site=? AND author=? AND id=?
+      AND (SELECT count(*) FROM site_notes WHERE site=? AND approved_by IS NULL)<10
+      AND NOT EXISTS(SELECT 1 FROM site_notes WHERE site=? AND note=?)`)
+      .bind(proposal.note,now,...who,id,site.id,site.id,proposal.note));
     for (let start=0; start<value.length;) {
       let end = Math.min(start+400000,value.length);
       if (/[\uD800-\uDBFF]/.test(value[end-1])) end--;
