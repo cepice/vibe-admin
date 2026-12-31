@@ -40,7 +40,8 @@ export function edit(source,{kind,value,old,from,to},asset) {
       const end=source.indexOf("<",start);
       if (end<0 || end-start>3000 || !source.startsWith("</"+tag+">",end)) continue;
       const raw=source.slice(start,end);
-      if (raw.replaceAll("&amp;","&").replaceAll("&quot;",'"')===old) matches.push({start,end});
+      const decoded=raw.replace(/&(amp|quot|lt|gt);/g,(_,name)=>({amp:"&",quot:'"',lt:"<",gt:">"})[name]);
+      if (decoded===old) matches.push({start,end});
     } else {
       if (token[0].match(/^<\w+\s+data-vibe=(["'])([a-z]+)\1\s*>$/)?.[2]!==kind) continue;
       const end=source.indexOf("</"+tag+">",start);

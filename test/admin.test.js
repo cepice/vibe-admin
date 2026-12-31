@@ -1290,3 +1290,8 @@ test("5.10 formuláře dialogů a zpráva bez sítě",()=>{
   assert.ok(html.includes('id="offline"'));
   assert.ok(html.includes('id="guide"'));
 });
+
+test("5.4 doslovná entita se v přímé úpravě dekóduje jen jednou",async()=>{
+  const {edit}=await import("../src/quick.js");
+  assert.equal(edit("<p>&amp;quot;</p>",{kind:"text",old:"&quot;",value:"Nově"}),"<p>Nově</p>");
+});
